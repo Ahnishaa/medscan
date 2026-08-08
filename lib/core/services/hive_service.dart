@@ -1,0 +1,140 @@
+import 'dart:convert';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:path_provider/path_provider.dart';
+import '../constants/app_constants.dart';
+import '../../shared/models/medication.dart';
+
+/// Initialises and manages all Hive boxes used by MedScan.
+/// All data lives strictly on the device — no cloud sync, no network calls.
+class HiveService {
+  HiveService._();
+  static final HiveService instance = HiveService._();
+
+  bool _initialised = false;
+
+  // ── Initialisation ────────────────────────────────────────────────────────────
+
+  /// Opens all Hive boxes and seeds the MOH medication database on first launch.
+  /// Must be called before [runApp].
+  Future<void> init() async {
+    if (_initialised) return;
+
+    final appDocDir = await getApplicationDocumentsDirectory();
+    await Hive.initFlutter(appDocDir.path);
+
+    // Open all boxes concurrently.
+    await Future.wait([
+      Hive.openBox<Map>(AppConstants.medicationBoxName),
+      Hive.openBox<Map>(AppConstants.scanHistoryBoxName),
+      Hive.openBox(AppConstants.settingsBoxName),
+    ]);
+
+    // Seed the medication DB from the bundled JSON asset on first launch.
+    await _seedMedicationDatabaseIfEmpty();
+
+    _initialised = true;
+  }
+
+  // ── Box accessors ─────────────────────────────────────────────────────────────
+
+  /// Returns the medications box.
+  Box<Map> get medicationBox => Hive.box<Map>(AppConstants.medicationBoxName);
+
+  /// Returns the scan history box.
+  Box<Map> get scanHistoryBox =>
+      Hive.box<Map>(AppConstants.scanHistoryBoxName);
+
+  /// Returns the app settings box.
+  Box get settingsBox => Hive.box(AppConstants.settingsBoxName);
+
+  /// Safely closes all boxes (call on app dispose).
+  Future<void> close() => Hive.close();
+
+  // ── MOH Dataset Seeding ───────────────────────────────────────────────────────
+
+  /// Seeds the local medication database from the bundled JSON asset.
+  ///
+  /// Runs only when the box is **empty** (first launch / after a reinstall).
+  /// Uses [rootBundle] — no network call, 100% offline.
+  ///
+  /// Each medication is stored with its [Medication.id] as the Hive key so
+  /// lookups are O(1) and duplicates are automatically prevented.
+  Future<void> _seedMedicationDatabaseIfEmpty() async {
+    if (medicationBox.isNotEmpty) {
+      // Already seeded — nothing to do.
+      return;
+    }
+
+    try {
+      // Load the JSON asset from the app bundle (not from the internet).
+      final jsonString = await rootBundle.loadString(
+        'assets/data/moh_medications.json',
+      );
+
+      final Map<String, dynamic> jsonData =
+          json.decode(jsonString) as Map<String, dynamic>;
+
+      final List<dynamic> rawList =
+          jsonData['medications'] as List<dynamic>;
+
+      // Parse and write each entry into Hive.
+      // Cast is required: Box<Map>.putAll() expects Map<dynamic, Map>.
+      final entries = Map<String, Map>.fromEntries(
+        rawList.map((raw) {
+          final med = Medication.fromMap(raw as Map<dynamic, dynamic>);
+          return MapEntry<String, Map>(med.id, med.toMap());
+        }),
+      );
+
+      await medicationBox.putAll(entries);
+
+      // ignore: avoid_print
+      print('[HiveService] Seeded ${rawList.length} medications from MOH dataset.');
+    } catch (e, stack) {
+      // Seeding failure is non-fatal — the app works without the DB,
+      // it just won't return medication matches.
+      // ignore: avoid_print
+      print('[HiveService] ERROR seeding medication database: $e\n$stack');
+    }
+  }
+
+  // ── Medication accessors ──────────────────────────────────────────────────────
+
+  /// Returns all medications stored in the local Hive database as typed objects.
+  List<Medication> getAllMedications() {
+    return medicationBox.values
+        .map((map) => Medication.fromMap(map))
+        .toList(growable: false);
+  }
+
+  /// Returns a single medication by its MOH ID, or `null` if not found.
+  Medication? getMedicationById(String id) {
+    final map = medicationBox.get(id);
+    return map == null ? null : Medication.fromMap(map);
+  }
+
+  // ── Scan history ──────────────────────────────────────────────────────────────
+
+  /// Saves a scan record to the history box.
+  /// [key] should be a UUID to ensure uniqueness.
+  Future<void> saveScanRecord(String key, Map<String, dynamic> record) =>
+      scanHistoryBox.put(key, record);
+
+  /// Returns all scan history entries sorted newest-first.
+  List<Map> getScanHistory() {
+    final entries = scanHistoryBox.values.toList();
+    // Sort by scannedAt descending.
+    entries.sort((a, b) {
+      final aDate = DateTime.tryParse(a['scannedAt'] as String? ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      final bDate = DateTime.tryParse(b['scannedAt'] as String? ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      return bDate.compareTo(aDate);
+    });
+    return entries;
+  }
+
+  /// Clears all scan history.
+  Future<void> clearScanHistory() => scanHistoryBox.clear();
+}

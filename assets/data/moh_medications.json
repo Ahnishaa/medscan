@@ -1,0 +1,108 @@
+{
+  "version": "1.0.0",
+  "source": "Ministry of Health Malaysia — Essential Medicines List",
+  "last_updated": "2025-01-01",
+  "medications": [
+    {
+      "id": "MOH-MY-0001",
+      "name": "Paracetamol 500mg",
+      "brand_names": ["Panadol", "Uphamol", "Farmacetamol"],
+      "active_ingredient": "Paracetamol",
+      "dosage": "500mg",
+      "form": "Tablet",
+      "manufacturer": "GSK / Various",
+      "keywords": [
+        "paracetamol", "paracetamol 500", "paracetamol 500mg",
+        "panadol", "uphamol", "acetaminophen",
+        "para", "500mg tablet", "farmacetamol"
+      ],
+      "instructions": "Take 1 to 2 tablets every 4 to 6 hours as needed. Do not exceed 8 tablets in 24 hours. Take with or without food.",
+      "side_effects": "Rarely causes side effects at normal doses. Overdose can cause serious liver damage.",
+      "allergy_flags": ["paracetamol", "acetaminophen"],
+      "warnings": "Do not use if you have severe liver or kidney disease. Do not combine with alcohol. Keep out of reach of children.",
+      "max_daily_dose": "4000mg",
+      "controlled": false
+    },
+    {
+      "id": "MOH-MY-0002",
+      "name": "Amoxicillin 500mg",
+      "brand_names": ["Amoxil", "Trimox", "Flemoxin"],
+      "active_ingredient": "Amoxicillin",
+      "dosage": "500mg",
+      "form": "Capsule",
+      "manufacturer": "Various",
+      "keywords": [
+        "amoxicillin", "amoxicillin 500", "amoxicillin 500mg",
+        "amoxil", "trimox", "flemoxin", "amox",
+        "antibiotic", "penicillin", "500mg capsule"
+      ],
+      "instructions": "Take 1 capsule 3 times daily (every 8 hours) for the full prescribed course. Complete the full course even if you feel better. Take with or without food.",
+      "side_effects": "Common: diarrhoea, nausea, skin rash. Rare: severe allergic reaction (anaphylaxis).",
+      "allergy_flags": ["penicillin", "amoxicillin", "beta-lactam"],
+      "warnings": "ALLERGY WARNING: Do not take if allergic to penicillin or cephalosporins. Tell your doctor if you develop a rash. Do not stop early — completing the course prevents antibiotic resistance.",
+      "max_daily_dose": "3000mg",
+      "controlled": false
+    },
+    {
+      "id": "MOH-MY-0003",
+      "name": "Metformin 500mg",
+      "brand_names": ["Glucophage", "Diabex", "Formin"],
+      "active_ingredient": "Metformin Hydrochloride",
+      "dosage": "500mg",
+      "form": "Tablet",
+      "manufacturer": "Merck / Various",
+      "keywords": [
+        "metformin", "metformin 500", "metformin 500mg",
+        "glucophage", "diabex", "formin",
+        "diabetes", "diabetic", "blood sugar", "500mg"
+      ],
+      "instructions": "Take 1 tablet 2 to 3 times daily with meals to reduce stomach upset. Swallow whole with a glass of water.",
+      "side_effects": "Common: nausea, diarrhoea, stomach upset (usually improves after a few weeks). Rare: lactic acidosis.",
+      "allergy_flags": ["metformin"],
+      "warnings": "Take with food to reduce stomach upset. Do not take if you have kidney disease, liver disease, or are scheduled for surgery or X-ray contrast procedures. Monitor blood sugar regularly.",
+      "max_daily_dose": "3000mg",
+      "controlled": false
+    },
+    {
+      "id": "MOH-MY-0004",
+      "name": "Cetirizine 10mg",
+      "brand_names": ["Zyrtec", "Telfast", "Rizine"],
+      "active_ingredient": "Cetirizine Hydrochloride",
+      "dosage": "10mg",
+      "form": "Tablet",
+      "manufacturer": "UCB / Various",
+      "keywords": [
+        "cetirizine", "cetirizine 10", "cetirizine 10mg",
+        "zyrtec", "rizine", "antihistamine",
+        "allergy", "hay fever", "runny nose", "10mg tablet"
+      ],
+      "instructions": "Take 1 tablet once daily, preferably in the evening. Can be taken with or without food.",
+      "side_effects": "Common: drowsiness, dry mouth, headache. Less drowsiness than older antihistamines.",
+      "allergy_flags": ["cetirizine", "hydroxyzine"],
+      "warnings": "May cause drowsiness. Do not drive or operate heavy machinery until you know how this medicine affects you. Avoid alcohol. Use with caution in kidney disease.",
+      "max_daily_dose": "10mg",
+      "controlled": false
+    },
+    {
+      "id": "MOH-MY-0005",
+      "name": "Loratadine 10mg",
+      "brand_names": ["Clarityn", "Claritin", "Lorano"],
+      "active_ingredient": "Loratadine",
+      "dosage": "10mg",
+      "form": "Tablet",
+      "manufacturer": "Bayer / Various",
+      "keywords": [
+        "loratadine", "loratadine 10", "loratadine 10mg",
+        "clarityn", "claritin", "lorano",
+        "antihistamine", "non-drowsy", "allergy",
+        "10mg", "hay fever", "urticaria"
+      ],
+      "instructions": "Take 1 tablet once daily. Can be taken with or without food. Non-drowsy formula — suitable for daytime use.",
+      "side_effects": "Very rarely causes drowsiness. May cause headache, dry mouth, or fatigue in some people.",
+      "allergy_flags": ["loratadine"],
+      "warnings": "Consult a doctor if symptoms do not improve after 3 days. Use with caution in severe liver disease. Considered safe for daytime use.",
+      "max_daily_dose": "10mg",
+      "controlled": false
+    }
+  ]
+}
