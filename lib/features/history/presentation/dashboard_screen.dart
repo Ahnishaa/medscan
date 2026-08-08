@@ -4,6 +4,7 @@ import '../../../core/services/hive_service.dart';
 import '../../../core/services/tts_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../scanner/presentation/scanner_screen.dart';
+import '../../settings/presentation/settings_screen.dart';
 
 /// Scan History Dashboard — the home screen shown after successful authentication.
 ///
@@ -230,6 +231,29 @@ class _DashboardScreenState extends State<DashboardScreen>
                       'Most recent: $firstName.',
                     );
                   },
+          ),
+          IconButton(
+            icon: const Icon(Icons.settings_rounded,
+                color: AppTheme.textSecondary, size: 22),
+            tooltip: 'Settings',
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              Navigator.push(
+                context,
+                PageRouteBuilder(
+                  pageBuilder: (_, anim, _) => const SettingsScreen(),
+                  transitionsBuilder: (_, anim, _, child) => SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 1),
+                      end: Offset.zero,
+                    ).animate(CurvedAnimation(
+                        parent: anim, curve: Curves.easeOutCubic)),
+                    child: child,
+                  ),
+                  transitionDuration: const Duration(milliseconds: 380),
+                ),
+              );
+            },
           ),
         ],
       ),

@@ -1,5 +1,6 @@
 import 'package:flutter_tts/flutter_tts.dart';
 import '../constants/app_constants.dart';
+import 'hive_service.dart';
 
 /// Wraps [FlutterTts] into a singleton service used across MedScan.
 /// Provides spoken feedback for the visually impaired without any network calls.
@@ -19,7 +20,8 @@ class TtsService {
     await _tts.setLanguage(AppConstants.ttsLanguage);
     await _tts.setVolume(AppConstants.ttsVolume);
     await _tts.setPitch(AppConstants.ttsPitch);
-    await _tts.setSpeechRate(AppConstants.ttsRate);
+    // Use the saved speech rate from preferences (falls back to default 0.5).
+    await _tts.setSpeechRate(HiveService.instance.ttsSpeechRate);
     await _tts.awaitSpeakCompletion(true);
 
     _tts.setStartHandler(() => _isSpeaking = true);
@@ -43,6 +45,10 @@ class TtsService {
 
   /// Stops any ongoing speech.
   Future<void> stop() => _tts.stop();
+
+  /// Updates the speech rate on the live TTS engine.
+  /// Call this whenever the user changes the rate in Settings.
+  Future<void> updateSpeechRate(double rate) => _tts.setSpeechRate(rate);
 
   /// Reads a medication result with a clear, structured announcement.
   Future<void> announceMedication({

@@ -11,6 +11,12 @@ class AppConstants {
   static const String medicationBoxName = 'medications';
   static const String scanHistoryBoxName = 'scan_history';
   static const String settingsBoxName = 'settings';
+  static const String preferencesBoxName = 'preferences';
+
+  // Preference keys
+  static const String keyTtsSpeechRate = 'tts_speech_rate';
+  static const String keyEnableHaptics = 'enable_haptics';
+  static const String keyPinHash = 'pin_hash';
 
   // OCR throttle: minimum milliseconds between processed frames
   static const int ocrFrameThrottleMs = 500;

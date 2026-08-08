@@ -28,6 +28,7 @@ class HiveService {
       Hive.openBox<Map>(AppConstants.medicationBoxName),
       Hive.openBox<Map>(AppConstants.scanHistoryBoxName),
       Hive.openBox(AppConstants.settingsBoxName),
+      Hive.openBox(AppConstants.preferencesBoxName),
     ]);
 
     // Seed the medication DB from the bundled JSON asset on first launch.
@@ -48,8 +49,28 @@ class HiveService {
   /// Returns the app settings box.
   Box get settingsBox => Hive.box(AppConstants.settingsBoxName);
 
+  /// Returns the user preferences box.
+  Box get preferencesBox => Hive.box(AppConstants.preferencesBoxName);
+
   /// Safely closes all boxes (call on app dispose).
   Future<void> close() => Hive.close();
+
+  // ── User Preferences ─────────────────────────────────────────────────────────
+
+  /// TTS speech rate (0.2–1.0). Defaults to 0.5 if never set.
+  double get ttsSpeechRate =>
+      (preferencesBox.get(AppConstants.keyTtsSpeechRate) as double?) ??
+      AppConstants.ttsRate;
+
+  set ttsSpeechRate(double rate) =>
+      preferencesBox.put(AppConstants.keyTtsSpeechRate, rate);
+
+  /// Whether haptic feedback is enabled. Defaults to true if never set.
+  bool get enableHaptics =>
+      (preferencesBox.get(AppConstants.keyEnableHaptics) as bool?) ?? true;
+
+  set enableHaptics(bool enabled) =>
+      preferencesBox.put(AppConstants.keyEnableHaptics, enabled);
 
   // ── MOH Dataset Seeding ───────────────────────────────────────────────────────
 
