@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app.dart';
 import 'core/services/hive_service.dart';
+import 'core/services/notification_service.dart';
 import 'core/services/tts_service.dart';
 
 Future<void> main() async {
@@ -22,6 +23,9 @@ Future<void> main() async {
 
   // Initialise TTS engine.
   await TtsService.instance.init();
+
+  // Initialise local notification service (schedules daily reminders).
+  await NotificationService.instance.init();
 
   // Announce app startup via TTS for accessibility.
   await TtsService.instance.speakIfIdle(

@@ -17,6 +17,8 @@ class AppConstants {
   static const String keyTtsSpeechRate = 'tts_speech_rate';
   static const String keyEnableHaptics = 'enable_haptics';
   static const String keyPinHash = 'pin_hash';
+  static const String keyReminderHour = 'reminder_hour';
+  static const String keyReminderMinute = 'reminder_minute';
 
   // OCR throttle: minimum milliseconds between processed frames
   static const int ocrFrameThrottleMs = 500;

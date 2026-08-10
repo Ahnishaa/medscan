@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../core/services/hive_service.dart';
 import '../../../core/services/tts_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../reminders/presentation/reminders_screen.dart';
 import '../../scanner/presentation/scanner_screen.dart';
 import '../../settings/presentation/settings_screen.dart';
 
@@ -86,6 +88,16 @@ class _DashboardScreenState extends State<DashboardScreen>
       await HiveService.instance.clearScanHistory();
       if (mounted) setState(() => _history = []);
     }
+  }
+
+  /// Generates a formatted scan history report and triggers the native share sheet.
+  Future<void> _exportHistory() async {
+    HapticFeedback.mediumImpact();
+    final text = HiveService.instance.generateExportText();
+    await Share.share(
+      text,
+      subject: 'MedScan — Medication History Report',
+    );
   }
 
   void _openScanner() {
@@ -231,6 +243,37 @@ class _DashboardScreenState extends State<DashboardScreen>
                       'Most recent: $firstName.',
                     );
                   },
+          ),
+          // ── Export History button ──────────────────────────────────────────
+          IconButton(
+            icon: const Icon(Icons.ios_share_rounded,
+                color: AppTheme.textSecondary, size: 22),
+            tooltip: 'Export History',
+            onPressed: _exportHistory,
+          ),
+          // ── Reminders button ──────────────────────────────────────────────
+          IconButton(
+            icon: const Icon(Icons.alarm_rounded,
+                color: AppTheme.textSecondary, size: 22),
+            tooltip: 'Medication Reminders',
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              Navigator.push(
+                context,
+                PageRouteBuilder(
+                  pageBuilder: (_, anim, _) => const RemindersScreen(),
+                  transitionsBuilder: (_, anim, _, child) => SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 1),
+                      end: Offset.zero,
+                    ).animate(CurvedAnimation(
+                        parent: anim, curve: Curves.easeOutCubic)),
+                    child: child,
+                  ),
+                  transitionDuration: const Duration(milliseconds: 380),
+                ),
+              );
+            },
           ),
           IconButton(
             icon: const Icon(Icons.settings_rounded,

@@ -72,6 +72,20 @@ class HiveService {
   set enableHaptics(bool enabled) =>
       preferencesBox.put(AppConstants.keyEnableHaptics, enabled);
 
+  /// Saved daily reminder hour (0–23). Returns null if no reminder is set.
+  int? get reminderHour =>
+      preferencesBox.get(AppConstants.keyReminderHour) as int?;
+
+  set reminderHour(int? hour) =>
+      preferencesBox.put(AppConstants.keyReminderHour, hour);
+
+  /// Saved daily reminder minute (0–59). Returns null if no reminder is set.
+  int? get reminderMinute =>
+      preferencesBox.get(AppConstants.keyReminderMinute) as int?;
+
+  set reminderMinute(int? minute) =>
+      preferencesBox.put(AppConstants.keyReminderMinute, minute);
+
   // ── MOH Dataset Seeding ───────────────────────────────────────────────────────
 
   /// Seeds the local medication database from the bundled JSON asset.
@@ -158,4 +172,57 @@ class HiveService {
 
   /// Clears all scan history.
   Future<void> clearScanHistory() => scanHistoryBox.clear();
+
+  /// Generates a clean, human-readable text report of the full scan history.
+  ///
+  /// Returns a formatted string suitable for sharing via the native share sheet.
+  /// If no records exist, returns an informative fallback message.
+  String generateExportText() {
+    final history = getScanHistory(); // already sorted newest-first
+
+    if (history.isEmpty) {
+      return 'No medications scanned yet.';
+    }
+
+    final buffer = StringBuffer();
+    buffer.writeln('📋 MedScan — Medication History Report');
+    buffer.writeln('Generated: ${_formatDate(DateTime.now())}');
+    buffer.writeln('─' * 36);
+    buffer.writeln();
+
+    for (var i = 0; i < history.length; i++) {
+      final record = history[i];
+      final name =
+          (record['matchedMedicationName'] as String?)?.trim().isNotEmpty == true
+              ? record['matchedMedicationName'] as String
+              : 'Unknown Medication';
+      final scannedAt =
+          DateTime.tryParse(record['scannedAt'] as String? ?? '') ??
+              DateTime.now();
+      final wasSuccessful = record['wasSuccessful'] as bool? ?? false;
+
+      buffer.writeln('${i + 1}. $name');
+      buffer.writeln('   Date    : ${_formatDate(scannedAt)}');
+      buffer.writeln('   Time    : ${_formatTime(scannedAt)}');
+      buffer.writeln('   Status  : ${wasSuccessful ? '✅ Identified' : '❌ Not identified'}');
+      buffer.writeln();
+    }
+
+    buffer.writeln('─' * 36);
+    buffer.writeln('Total scans: ${history.length}');
+    buffer.writeln('Exported from MedScan (offline medication identifier)');
+
+    return buffer.toString();
+  }
+
+  /// Formats a [DateTime] as DD/MM/YYYY.
+  String _formatDate(DateTime dt) =>
+      '${dt.day.toString().padLeft(2, '0')}/'
+      '${dt.month.toString().padLeft(2, '0')}/'
+      '${dt.year}';
+
+  /// Formats a [DateTime] as HH:MM (24-hour).
+  String _formatTime(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}:'
+      '${dt.minute.toString().padLeft(2, '0')}';
 }
