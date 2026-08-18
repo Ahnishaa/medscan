@@ -7,8 +7,12 @@ import '../../../core/theme/app_theme.dart';
 
 /// First-launch onboarding screen.
 ///
-/// Fully accessible: VUI starts immediately, every field has a mic button
-/// for voice dictation. Users can navigate completely by voice.
+/// Fully accessible: VUI starts immediately, every field auto-listens for
+/// voice input without requiring a mic-tap. The TTS asks the question and
+/// automatically opens the listening stream to capture the answer.
+///
+/// After setup, a mandatory Audio Guidebook plays to teach the user about
+/// the "MedScan" wake word and hands-free commands.
 class OnboardingScreen extends StatefulWidget {
   final VoidCallback onComplete;
   const OnboardingScreen({super.key, required this.onComplete});
@@ -25,7 +29,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final _phoneCtrl         = TextEditingController();
 
   bool _saving = false;
-  int  _page   = 0; // 0=welcome, 1=your name, 2=caretaker info
+  int  _page   = 0; // 0=welcome, 1=your name, 2=caretaker info, 3=guidebook
 
   // Dictation state per field
   bool _dictatingName         = false;
@@ -87,29 +91,121 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     HiveService.instance.caretakerPhone   = _phoneCtrl.text.trim();
     HiveService.instance.onboardingComplete = true;
 
-    final name = _nameCtrl.text.trim();
-    await TtsService.instance.speak(
-      'Setup complete. Welcome, $name. You are ready to use MedScan.',
-    );
+    // Transition to the Audio Guidebook page.
+    setState(() {
+      _saving = false;
+      _page = 3;
+    });
 
-    widget.onComplete();
+    // Play the mandatory Audio Guidebook via VoiceService.
+    await VoiceService.instance.playAudioGuidebook(
+      onComplete: () {
+        if (!mounted) return;
+        widget.onComplete();
+      },
+    );
   }
 
   void _nextPage() {
     HapticFeedback.selectionClick();
     setState(() => _page++);
     if (_page == 1) {
-      TtsService.instance.speak(
-        'What is your name? Tap the microphone or type below.',
-      );
+      // STEP 4: Auto-dictation — ask the question, then auto-listen.
+      _autoAskName();
     } else if (_page == 2) {
-      TtsService.instance.speak(
-        'Who is your caretaker? Enter their name, relationship to you, and phone number.',
-      );
+      // Auto-start the caretaker intake flow.
+      _autoAskCaretaker();
     }
   }
 
-  // ── Mic dictation ──────────────────────────────────────────────────────────
+  // ── STEP 4: Hands-free auto-dictation flows ───────────────────────────────
+
+  /// Asks "What is your name?" via TTS, then auto-opens the mic to listen.
+  Future<void> _autoAskName() async {
+    final ok = await VoiceService.instance.init();
+    if (!ok || !mounted) return;
+
+    setState(() => _dictatingName = true);
+    await VoiceService.instance.autoDictate(
+      prompt: 'What is your name? Say your name now.',
+      onResult: (text) {
+        _nameCtrl.text = text;
+        if (mounted) setState(() => _dictatingName = false);
+        HapticFeedback.selectionClick();
+        TtsService.instance.speak('Got it. $text.');
+      },
+      onTimeout: () {
+        if (mounted) setState(() => _dictatingName = false);
+        TtsService.instance.speak(
+          'No answer heard. You can type your name or tap the microphone to try again.',
+        );
+      },
+    );
+  }
+
+  /// Asks for caretaker info sequentially: name → relationship → phone.
+  Future<void> _autoAskCaretaker() async {
+    final ok = await VoiceService.instance.init();
+    if (!ok || !mounted) return;
+
+    // ── Caretaker name ──
+    setState(() => _dictatingCaretaker = true);
+    await VoiceService.instance.autoDictate(
+      prompt: 'Who is your caretaker? Say their name now.',
+      onResult: (text) {
+        _caretakerNameCtrl.text = text;
+        if (mounted) setState(() => _dictatingCaretaker = false);
+        HapticFeedback.selectionClick();
+      },
+      onTimeout: () {
+        if (mounted) setState(() => _dictatingCaretaker = false);
+      },
+    );
+
+    if (!mounted) return;
+    await Future.delayed(const Duration(milliseconds: 300));
+
+    // ── Relationship ──
+    setState(() => _dictatingRelationship = true);
+    await VoiceService.instance.autoDictate(
+      prompt: 'What is their relationship to you? '
+          'For example: daughter, son, nurse, spouse.',
+      onResult: (text) {
+        _relationshipCtrl.text = text;
+        if (mounted) setState(() => _dictatingRelationship = false);
+        HapticFeedback.selectionClick();
+      },
+      onTimeout: () {
+        if (mounted) setState(() => _dictatingRelationship = false);
+      },
+    );
+
+    if (!mounted) return;
+    await Future.delayed(const Duration(milliseconds: 300));
+
+    // ── Phone number ──
+    setState(() => _dictatingPhone = true);
+    await VoiceService.instance.autoDictate(
+      prompt: 'What is their phone number? Say the digits now.',
+      onResult: (text) {
+        _phoneCtrl.text = text;
+        if (mounted) setState(() => _dictatingPhone = false);
+        HapticFeedback.selectionClick();
+        TtsService.instance.speak(
+          'Got it. Please review the details and tap Finish Setup, '
+          'or say "MedScan, finish" to complete.',
+        );
+      },
+      onTimeout: () {
+        if (mounted) setState(() => _dictatingPhone = false);
+        TtsService.instance.speak(
+          'You can type the phone number or tap the microphone to try again.',
+        );
+      },
+    );
+  }
+
+  // ── Manual mic dictation (fallback — tap to re-try) ───────────────────────
 
   Future<void> _dictate({
     required bool Function() isActive,
@@ -121,7 +217,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setActive(true);
     setState(() {});
     HapticFeedback.heavyImpact();
-    await TtsService.instance.speak(prompt);
 
     final ok = await VoiceService.instance.init();
     if (!ok) {
@@ -131,7 +226,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       return;
     }
 
-    await VoiceService.instance.listenDictation(
+    await VoiceService.instance.autoDictate(
+      prompt: prompt,
       onResult: (text) {
         controller.text = text;
         setActive(false);
@@ -182,37 +278,41 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       ),
                       onNext: _nextPage,
                     )
-                  : _CaretakerPage(
-                      key: const ValueKey('caretaker'),
-                      formKey: _formKey,
-                      nameCtrl: _nameCtrl,
-                      caretakerNameCtrl: _caretakerNameCtrl,
-                      relationshipCtrl: _relationshipCtrl,
-                      phoneCtrl: _phoneCtrl,
-                      isDictatingCaretaker: _dictatingCaretaker,
-                      isDictatingRelationship: _dictatingRelationship,
-                      isDictatingPhone: _dictatingPhone,
-                      onMicCaretaker: () => _dictate(
-                        isActive: () => _dictatingCaretaker,
-                        setActive: (v) => _dictatingCaretaker = v,
-                        controller: _caretakerNameCtrl,
-                        prompt: 'Say your caretaker name.',
-                      ),
-                      onMicRelationship: () => _dictate(
-                        isActive: () => _dictatingRelationship,
-                        setActive: (v) => _dictatingRelationship = v,
-                        controller: _relationshipCtrl,
-                        prompt: 'Say their relationship, for example: daughter, son, nurse.',
-                      ),
-                      onMicPhone: () => _dictate(
-                        isActive: () => _dictatingPhone,
-                        setActive: (v) => _dictatingPhone = v,
-                        controller: _phoneCtrl,
-                        prompt: 'Say the phone number.',
-                      ),
-                      saving: _saving,
-                      onFinish: _finish,
-                    ),
+                  : _page == 2
+                      ? _CaretakerPage(
+                          key: const ValueKey('caretaker'),
+                          formKey: _formKey,
+                          nameCtrl: _nameCtrl,
+                          caretakerNameCtrl: _caretakerNameCtrl,
+                          relationshipCtrl: _relationshipCtrl,
+                          phoneCtrl: _phoneCtrl,
+                          isDictatingCaretaker: _dictatingCaretaker,
+                          isDictatingRelationship: _dictatingRelationship,
+                          isDictatingPhone: _dictatingPhone,
+                          onMicCaretaker: () => _dictate(
+                            isActive: () => _dictatingCaretaker,
+                            setActive: (v) => _dictatingCaretaker = v,
+                            controller: _caretakerNameCtrl,
+                            prompt: 'Say your caretaker name.',
+                          ),
+                          onMicRelationship: () => _dictate(
+                            isActive: () => _dictatingRelationship,
+                            setActive: (v) => _dictatingRelationship = v,
+                            controller: _relationshipCtrl,
+                            prompt: 'Say their relationship, for example: daughter, son, nurse.',
+                          ),
+                          onMicPhone: () => _dictate(
+                            isActive: () => _dictatingPhone,
+                            setActive: (v) => _dictatingPhone = v,
+                            controller: _phoneCtrl,
+                            prompt: 'Say the phone number.',
+                          ),
+                          saving: _saving,
+                          onFinish: _finish,
+                        )
+                      : _GuidebookPage(
+                          key: const ValueKey('guidebook'),
+                        ),
         ),
       ),
     );
@@ -400,8 +500,13 @@ class _YourNamePage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            'MedScan will greet you by name.',
-            style: AppTheme.bodyMedium.copyWith(fontSize: 16),
+            isDictating
+                ? '🎙️  Listening… say your name now.'
+                : 'MedScan will greet you by name.',
+            style: AppTheme.bodyMedium.copyWith(
+              fontSize: 16,
+              color: isDictating ? AppTheme.accent : AppTheme.textSecondary,
+            ),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 36),
@@ -467,6 +572,17 @@ class _CaretakerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Determine which field is currently listening.
+    final anyListening =
+        isDictatingCaretaker || isDictatingRelationship || isDictatingPhone;
+    final listeningLabel = isDictatingCaretaker
+        ? '🎙️  Listening for caretaker name…'
+        : isDictatingRelationship
+            ? '🎙️  Listening for relationship…'
+            : isDictatingPhone
+                ? '🎙️  Listening for phone number…'
+                : null;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
       child: Form(
@@ -485,8 +601,13 @@ class _CaretakerPage extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'This contact will be called in an emergency.',
-              style: AppTheme.bodyMedium.copyWith(fontSize: 16),
+              anyListening && listeningLabel != null
+                  ? listeningLabel
+                  : 'This contact will be called in an emergency.',
+              style: AppTheme.bodyMedium.copyWith(
+                fontSize: 16,
+                color: anyListening ? AppTheme.accent : AppTheme.textSecondary,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 36),
@@ -549,6 +670,127 @@ class _CaretakerPage extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+// ── Audio Guidebook page (STEP 3) ──────────────────────────────────────────────
+
+class _GuidebookPage extends StatelessWidget {
+  const _GuidebookPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 28),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          // Pulsing mic icon
+          Container(
+            width: 120,
+            height: 120,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppTheme.accent.withValues(alpha: 0.15),
+              border: Border.all(
+                color: AppTheme.accent.withValues(alpha: 0.5),
+                width: 3,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.accent.withValues(alpha: 0.3),
+                  blurRadius: 32,
+                  spreadRadius: 4,
+                ),
+              ],
+            ),
+            child: const Icon(Icons.headset_rounded,
+                color: AppTheme.accent, size: 60),
+          ),
+          const SizedBox(height: 32),
+          Text(
+            'Audio Guidebook',
+            style: AppTheme.displayLarge.copyWith(fontSize: 32),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Listen carefully. MedScan is teaching you\nhow to use it hands-free.',
+            style: AppTheme.bodyMedium.copyWith(fontSize: 16),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 32),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: AppTheme.darkCard,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppTheme.accent.withValues(alpha: 0.3)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _GuideItem(icon: Icons.mic_rounded, text: 'Say "MedScan" at any time'),
+                const SizedBox(height: 12),
+                _GuideItem(icon: Icons.qr_code_scanner_rounded, text: '"MedScan, start scanning"'),
+                const SizedBox(height: 12),
+                _GuideItem(icon: Icons.phone_rounded, text: '"MedScan, call for help"'),
+                const SizedBox(height: 12),
+                _GuideItem(icon: Icons.close_rounded, text: '"MedScan, finish" to close'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 40),
+          // Pulsing "Listening…" indicator
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppTheme.success,
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppTheme.success.withValues(alpha: 0.6),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                'Listening for "MedScan, finish"…',
+                style: AppTheme.bodyMedium.copyWith(
+                  color: AppTheme.success,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GuideItem extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _GuideItem({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, color: AppTheme.accent, size: 20),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(text, style: AppTheme.bodyMedium.copyWith(fontSize: 15)),
+        ),
+      ],
     );
   }
 }

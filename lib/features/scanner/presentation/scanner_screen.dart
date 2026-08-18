@@ -35,29 +35,37 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
     await ref.read(ocrScannerProvider.notifier).startScanning();
   }
 
-  /// Initialises the offline wake-word listener.
-  /// Saying "MedScan" triggers the camera scanner hands-free.
+  /// Initialises the continuous wake-word listener.
+  /// Saying "MedScan" triggers a TTS chime ("Yes?"), then actively listens
+  /// for the user's command and dispatches the matching intent.
   Future<void> _initVoice() async {
     final ok = await VoiceService.instance.init();
     if (!ok || !mounted) return;
-    await VoiceService.instance.startListening(
-      onWakeWord: () {
+    await VoiceService.instance.startContinuousListening(
+      onScan: () {
         if (!mounted) return;
         ref.read(ocrScannerProvider.notifier).startScanning();
+      },
+      onStop: () {
+        if (!mounted) return;
+        ref.read(ocrScannerProvider.notifier).stopScanning();
+      },
+      onDetails: () {
+        // The TTS is already spoken inside VoiceService; no UI action needed.
       },
     );
   }
 
   /// Push-to-talk: invoked when the user taps the microphone button.
-  /// Stops the background wake-word loop temporarily, runs a single-utterance
+  /// Stops the continuous wake-word loop temporarily, runs a single-utterance
   /// command listen session, then re-enables background listening.
   Future<void> _onMicTap() async {
     if (_isVoiceListening) return; // already in a session
     if (!mounted) return;
     setState(() => _isVoiceListening = true);
 
-    // Stop background loop so it doesn't compete with the command session.
-    await VoiceService.instance.stopListening();
+    // Stop continuous loop so it doesn't compete with the command session.
+    await VoiceService.instance.stopContinuousListening();
 
     await VoiceService.instance.startCommandListen(
       onScan: () {
@@ -75,7 +83,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
 
     if (mounted) setState(() => _isVoiceListening = false);
 
-    // Restart background wake-word listener.
+    // Restart continuous wake-word listener.
     await _initVoice();
   }
 
@@ -96,7 +104,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    VoiceService.instance.stopListening();
+    VoiceService.instance.stopContinuousListening();
     super.dispose();
   }
 
