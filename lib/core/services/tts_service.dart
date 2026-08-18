@@ -24,6 +24,16 @@ class TtsService {
     await _tts.setSpeechRate(HiveService.instance.ttsSpeechRate);
     await _tts.awaitSpeakCompletion(true);
 
+    // Restore any previously selected voice.
+    final savedVoice = HiveService.instance.ttsVoiceName;
+    if (savedVoice != null) {
+      try {
+        await _tts.setVoice({'name': savedVoice, 'locale': AppConstants.ttsLanguage});
+      } catch (_) {
+        // Voice may not be available on this device — ignore.
+      }
+    }
+
     _tts.setStartHandler(() => _isSpeaking = true);
     _tts.setCompletionHandler(() => _isSpeaking = false);
     _tts.setCancelHandler(() => _isSpeaking = false);
@@ -49,6 +59,33 @@ class TtsService {
   /// Updates the speech rate on the live TTS engine.
   /// Call this whenever the user changes the rate in Settings.
   Future<void> updateSpeechRate(double rate) => _tts.setSpeechRate(rate);
+
+  /// Returns the list of available TTS voices on this device.
+  /// Each entry is a Map with at least 'name' and 'locale' keys.
+  /// Returns an empty list if the engine does not support voice enumeration.
+  Future<List<Map>> getVoices() async {
+    try {
+      final raw = await _tts.getVoices;
+      if (raw is List) {
+        return raw.whereType<Map>().toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// Applies [voice] to the live TTS engine and persists the selection.
+  /// [voice] must be one of the maps returned by [getVoices].
+  Future<void> setVoice(Map voice) async {
+    try {
+      await _tts.setVoice(Map<String, String>.from(
+        voice.map((k, v) => MapEntry(k.toString(), v.toString())),
+      ));
+      final name = voice['name']?.toString();
+      if (name != null) HiveService.instance.ttsVoiceName = name;
+    } catch (_) {
+      // Some engines reject unknown voice maps — fail silently.
+    }
+  }
 
   /// Reads a medication result with a clear, structured announcement.
   Future<void> announceMedication({

@@ -86,6 +86,91 @@ class HiveService {
   set reminderMinute(int? minute) =>
       preferencesBox.put(AppConstants.keyReminderMinute, minute);
 
+  /// The user's saved 6-digit PIN. Returns null when no PIN has been saved
+  /// (the auth screen falls back to the default '123456' in that case).
+  String? get savedPin =>
+      preferencesBox.get('medscan_pin') as String?;
+
+  set savedPin(String? pin) {
+    if (pin == null) {
+      preferencesBox.delete('medscan_pin');
+    } else {
+      preferencesBox.put('medscan_pin', pin);
+    }
+  }
+
+  /// The name of the last TTS voice selected by the user.
+  /// Returns null when no explicit voice has been selected.
+  String? get ttsVoiceName =>
+      preferencesBox.get('medscan_tts_voice') as String?;
+
+  set ttsVoiceName(String? name) {
+    if (name == null) {
+      preferencesBox.delete('medscan_tts_voice');
+    } else {
+      preferencesBox.put('medscan_tts_voice', name);
+    }
+  }
+
+  // ── Onboarding ────────────────────────────────────────────────────────────────
+
+  /// Whether the user has completed onboarding. False on first launch.
+  bool get onboardingComplete =>
+      (preferencesBox.get('medscan_onboarding_done') as bool?) ?? false;
+
+  set onboardingComplete(bool done) =>
+      preferencesBox.put('medscan_onboarding_done', done);
+
+  /// User's display name entered during onboarding.
+  String? get userName =>
+      preferencesBox.get('medscan_user_name') as String?;
+
+  set userName(String? name) {
+    if (name == null) {
+      preferencesBox.delete('medscan_user_name');
+    } else {
+      preferencesBox.put('medscan_user_name', name);
+    }
+  }
+
+  /// Emergency caretaker phone number entered during onboarding.
+  String? get caretakerPhone =>
+      preferencesBox.get('medscan_caretaker_phone') as String?;
+
+  set caretakerPhone(String? phone) {
+    if (phone == null) {
+      preferencesBox.delete('medscan_caretaker_phone');
+    } else {
+      preferencesBox.put('medscan_caretaker_phone', phone);
+    }
+  }
+
+  /// Caretaker's display name (e.g. "Siti").
+  String? get caretakerName =>
+      preferencesBox.get('medscan_caretaker_name') as String?;
+
+  set caretakerName(String? name) {
+    if (name == null) {
+      preferencesBox.delete('medscan_caretaker_name');
+    } else {
+      preferencesBox.put('medscan_caretaker_name', name);
+    }
+  }
+
+  /// Caretaker's relationship to the user (e.g. "Daughter", "Nurse").
+  String? get caretakerRelationship =>
+      preferencesBox.get('medscan_caretaker_relationship') as String?;
+
+  set caretakerRelationship(String? rel) {
+    if (rel == null) {
+      preferencesBox.delete('medscan_caretaker_relationship');
+    } else {
+      preferencesBox.put('medscan_caretaker_relationship', rel);
+    }
+  }
+
+
+
   // ── MOH Dataset Seeding ───────────────────────────────────────────────────────
 
   /// Seeds the local medication database from the bundled JSON asset.

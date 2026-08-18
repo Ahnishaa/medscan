@@ -1,6 +1,5 @@
-import 'dart:ui' show Size;
 import 'package:camera/camera.dart';
-import 'package:flutter/foundation.dart' show WriteBuffer;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:vibration/vibration.dart';
@@ -8,6 +7,7 @@ import '../constants/app_constants.dart';
 import '../utils/string_matcher.dart';
 import 'hive_service.dart';
 import 'tts_service.dart';
+import 'voice_service.dart';
 import '../../shared/models/medication.dart';
 
 // ── State model ──────────────────────────────────────────────────────────────
@@ -273,6 +273,13 @@ class OCRScannerController extends StateNotifier<ScannerState> {
     if (isNewMatch && !_isFeedbackActive) {
       _lastAnnouncedMedicationId = match.medication.id;
 
+      // Store the announcement for the VUI chatbot "details" intent.
+      VoiceService.instance.lastMedicationAnnouncement =
+          match.medication.toTtsAnnouncement();
+
+      // Stop the camera sweep — the user found what they need.
+      stopScanning();
+
       // Save the scan record to history.
       _persistScanRecord(rawText, match.medication);
 
@@ -288,6 +295,9 @@ class OCRScannerController extends StateNotifier<ScannerState> {
     _isFeedbackActive = true;
 
     try {
+      // Immediate heavy haptic — strong physical confirmation.
+      HapticFeedback.heavyImpact();
+
       // Short confirmation buzz first (50ms) — immediate tactile feedback.
       final canVibrate = (await Vibration.hasVibrator()) == true;
       if (canVibrate) {

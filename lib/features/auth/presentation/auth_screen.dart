@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
+import '../../../core/services/hive_service.dart';
 import '../../../core/theme/app_theme.dart';
 
 /// Biometric + PIN authentication screen.
@@ -39,7 +40,9 @@ class _AuthScreenState extends State<AuthScreen>
   bool _hasBiometrics = false;
 
   // PIN entry state
-  final String _correctPin = '123456';
+  // Read from Hive so Reset PIN in Settings takes immediate effect.
+  // Falls back to '123456' if no PIN has ever been saved.
+  String get _correctPin => HiveService.instance.savedPin ?? '123456';
   String _enteredPin = '';
   bool _pinShaking = false;
 
@@ -95,36 +98,39 @@ class _AuthScreenState extends State<AuthScreen>
     });
 
     try {
-      final didAuth = await _auth.authenticate(
-        localizedReason: 'Authenticate to access your medication scanner',
-        options: const AuthenticationOptions(
-          biometricOnly: false,
-          stickyAuth: true,
-        ),
-      );
+      final didAuth = await _auth
+          .authenticate(
+            localizedReason: 'Authenticate to access your medication scanner',
+            options: const AuthenticationOptions(
+              biometricOnly: true,
+              stickyAuth: true,
+            ),
+          )
+          .timeout(
+            const Duration(seconds: 10),
+            onTimeout: () => false, // treat timeout as cancellation
+          );
 
       if (!mounted) return;
 
       if (didAuth) {
         _onSuccess();
       } else {
-        setState(() {
-          _status = _AuthStatus.failed;
-          _errorMessage = 'Authentication cancelled. Tap to retry.';
-        });
+        // User cancelled — fall straight to PIN so they are never locked out.
+        _switchToPin();
       }
     } on PlatformException catch (e) {
       if (!mounted) return;
+      // Any platform error immediately falls back to PIN.
       setState(() {
+        _mode = _AuthMode.pin;
         _status = _AuthStatus.failed;
         _errorMessage = _friendlyAuthError(e.code);
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _status = _AuthStatus.failed;
-        _errorMessage = 'Unexpected error. Please try again.';
-      });
+      // Unknown error — fall back to PIN silently.
+      _switchToPin();
     }
   }
 
@@ -285,6 +291,32 @@ class _AuthScreenState extends State<AuthScreen>
                         ),
             ),
           ),
+
+          // ── DEV-MODE bypass ───────────────────────────────────────────────
+          // TODO: Remove before production release.
+          if (!isSuccess)
+            Positioned(
+              bottom: MediaQuery.of(context).padding.bottom + 12,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Semantics(
+                  button: true,
+                  label: 'Bypass authentication — developer mode only',
+                  child: TextButton(
+                    onPressed: widget.onAuthenticated,
+                    style: TextButton.styleFrom(
+                      foregroundColor:
+                          AppTheme.textSecondary.withValues(alpha: 0.55),
+                    ),
+                    child: const Text(
+                      'Bypass Auth (Dev Mode)',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -669,42 +701,47 @@ class _PadKeyState extends State<_PadKey> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) {
-        setState(() => _pressed = false);
-        HapticFeedback.selectionClick();
-        widget.onTap();
-      },
-      onTapCancel: () => setState(() => _pressed = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 100),
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: _pressed
-              ? AppTheme.primaryBlue.withValues(alpha: 0.25)
-              : widget.isDel
-                  ? Colors.transparent
-                  : AppTheme.darkCard,
-          border: widget.isDel
-              ? null
-              : Border.all(color: AppTheme.darkBorder, width: 1),
-        ),
-        child: Center(
-          child: widget.isDel
-              ? const Icon(Icons.backspace_outlined,
-                  color: AppTheme.textSecondary, size: 22)
-              : Text(
-                  widget.label,
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 22,
-                    fontWeight: FontWeight.w500,
-                    color: AppTheme.textPrimary,
+    final semanticLabel = widget.isDel ? 'Delete' : 'Number ${widget.label}';
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) {
+          setState(() => _pressed = false);
+          HapticFeedback.selectionClick();
+          widget.onTap();
+        },
+        onTapCancel: () => setState(() => _pressed = false),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 100),
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: _pressed
+                ? AppTheme.primaryBlue.withValues(alpha: 0.25)
+                : widget.isDel
+                    ? Colors.transparent
+                    : AppTheme.darkCard,
+            border: widget.isDel
+                ? null
+                : Border.all(color: AppTheme.darkBorder, width: 1),
+          ),
+          child: Center(
+            child: widget.isDel
+                ? const Icon(Icons.backspace_outlined,
+                    color: AppTheme.textSecondary, size: 22)
+                : Text(
+                    widget.label,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 22,
+                      fontWeight: FontWeight.w500,
+                      color: AppTheme.textPrimary,
+                    ),
                   ),
-                ),
+          ),
         ),
       ),
     );

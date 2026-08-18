@@ -235,10 +235,10 @@ class _CardHeader extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.check_circle_rounded,
+                    const Icon(Icons.verified_rounded,
                         color: AppTheme.success, size: 16),
                     const SizedBox(width: 6),
-                    Text('Match found',
+                    Text('MOH Verified',
                         style: AppTheme.labelLarge
                             .copyWith(color: AppTheme.success, fontSize: 12)),
                   ],

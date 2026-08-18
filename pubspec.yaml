@@ -62,6 +62,9 @@ dependencies:
   # Sharing / Export
   share_plus: ^10.1.4
 
+  # URL launcher (phone calls, SMS)
+  url_launcher: ^6.3.1
+
   # Notifications
   flutter_local_notifications: ^18.0.0
   timezone: ^0.9.4

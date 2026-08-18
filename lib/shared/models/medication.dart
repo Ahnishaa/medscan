@@ -106,8 +106,7 @@ class Medication {
   /// Reads: name → brand name → dosage → instructions → side effects → warnings.
   String toTtsAnnouncement() {
     final buffer = StringBuffer();
-    buffer.write('Medication identified. ');
-    buffer.write('$name. ');
+    buffer.write('$name identified. MOH Verified. ');
     if (brandNames.isNotEmpty) {
       buffer.write('Also known as ${brandNames.first}. ');
     }

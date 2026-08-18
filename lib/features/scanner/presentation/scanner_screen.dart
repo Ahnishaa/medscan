@@ -1,5 +1,6 @@
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/ocr_service.dart';
 import '../../../core/services/voice_service.dart';
@@ -18,6 +19,8 @@ class ScannerScreen extends ConsumerStatefulWidget {
 
 class _ScannerScreenState extends ConsumerState<ScannerScreen>
     with WidgetsBindingObserver {
+  bool _isVoiceListening = false;
+
   @override
   void initState() {
     super.initState();
@@ -40,10 +43,40 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
     await VoiceService.instance.startListening(
       onWakeWord: () {
         if (!mounted) return;
-        final notifier = ref.read(ocrScannerProvider.notifier);
-        notifier.startScanning();
+        ref.read(ocrScannerProvider.notifier).startScanning();
       },
     );
+  }
+
+  /// Push-to-talk: invoked when the user taps the microphone button.
+  /// Stops the background wake-word loop temporarily, runs a single-utterance
+  /// command listen session, then re-enables background listening.
+  Future<void> _onMicTap() async {
+    if (_isVoiceListening) return; // already in a session
+    if (!mounted) return;
+    setState(() => _isVoiceListening = true);
+
+    // Stop background loop so it doesn't compete with the command session.
+    await VoiceService.instance.stopListening();
+
+    await VoiceService.instance.startCommandListen(
+      onScan: () {
+        if (!mounted) return;
+        ref.read(ocrScannerProvider.notifier).startScanning();
+      },
+      onStop: () {
+        if (!mounted) return;
+        ref.read(ocrScannerProvider.notifier).stopScanning();
+      },
+      onDetails: () {
+        // The TTS is already spoken inside VoiceService; no UI action needed.
+      },
+    );
+
+    if (mounted) setState(() => _isVoiceListening = false);
+
+    // Restart background wake-word listener.
+    await _initVoice();
   }
 
   @override
@@ -76,8 +109,12 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // ── Camera preview ─────────────────────────────────────────────────
-          if (state.hasCameraReady)
+          // ── Camera preview ─────────────────────────────────────────────────────
+          // Guard: only build _CameraLayer once the controller is fully
+          // initialised (value.isInitialized) to prevent LateInitializationError
+          // and the blank-frame crash on first render.
+          if (state.hasCameraReady &&
+              state.cameraController!.value.isInitialized)
             _CameraLayer(controller: state.cameraController!)
           else
             _CameraPlaceholder(error: state.errorMessage),
@@ -94,7 +131,11 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
           if (!state.hasMatch) const _ScanViewfinder(),
 
           // ── Top header ─────────────────────────────────────────────────────
-          _TopHeader(isScanning: state.isScanning),
+          _TopHeader(
+            isScanning: state.isScanning,
+            isVoiceListening: _isVoiceListening,
+            onMicTap: _onMicTap,
+          ),
 
           // ── Match result card (shown when a medication is found) ────────────
           if (state.hasMatch)
@@ -124,23 +165,26 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
               ),
             ),
 
-          // ── Bottom control bar ─────────────────────────────────────────────
+          // ── Bottom control bar ─────────────────────────────────────────────────
           Positioned(
             bottom: 0,
             left: 0,
             right: 0,
-            child: _BottomBar(
+            child: _MegaScanButton(
               isScanning: state.isScanning,
               hasMatch: state.hasMatch,
               onToggleScan: () {
+                HapticFeedback.heavyImpact();
                 if (state.isScanning) {
                   ref.read(ocrScannerProvider.notifier).stopScanning();
                 } else {
                   ref.read(ocrScannerProvider.notifier).startScanning();
                 }
               },
-              onClear: () =>
-                  ref.read(ocrScannerProvider.notifier).clearResult(),
+              onClear: () {
+                HapticFeedback.heavyImpact();
+                ref.read(ocrScannerProvider.notifier).clearResult();
+              },
             ),
           ),
         ],
@@ -157,20 +201,44 @@ class _CameraLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // sensorOrientation: clockwise degrees the raw sensor image is rotated
+    // relative to the device's natural (portrait) orientation.
+    //
+    // Most Android back cameras report 90° — meaning the raw frame is
+    // landscape-rotated and needs 1 quarter-turn counter-clockwise to appear
+    // upright in portrait mode.
+    //
+    // We derive quarterTurns by dividing by 90, then take modulo 4 so any
+    // out-of-spec value (e.g. 360) collapses correctly.
+    final sensor = controller.description.sensorOrientation;
+    final quarterTurns = (sensor ~/ 90) % 4;
+
+    // After applying the rotation, the display dimensions are swapped when
+    // quarterTurns is odd (90° or 270°).
+    final previewSize = controller.value.previewSize!;
+    final isRotated = quarterTurns.isOdd;
+    final displayWidth  = isRotated ? previewSize.height : previewSize.width;
+    final displayHeight = isRotated ? previewSize.width  : previewSize.height;
+
     return ClipRect(
       child: SizedBox.expand(
         child: FittedBox(
           fit: BoxFit.cover,
           child: SizedBox(
-            width: controller.value.previewSize!.height,
-            height: controller.value.previewSize!.width,
-            child: CameraPreview(controller),
+            width: displayWidth,
+            height: displayHeight,
+            child: RotatedBox(
+              quarterTurns: quarterTurns,
+              child: CameraPreview(controller),
+            ),
           ),
         ),
       ),
     );
   }
 }
+
+
 
 class _CameraPlaceholder extends StatelessWidget {
   final String? error;
@@ -267,7 +335,14 @@ class _CornerPainter extends CustomPainter {
 
 class _TopHeader extends StatelessWidget {
   final bool isScanning;
-  const _TopHeader({required this.isScanning});
+  final bool isVoiceListening;
+  final VoidCallback onMicTap;
+
+  const _TopHeader({
+    required this.isScanning,
+    required this.isVoiceListening,
+    required this.onMicTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -280,7 +355,7 @@ class _TopHeader extends StatelessWidget {
           top: MediaQuery.of(context).padding.top + 8,
           bottom: 12,
           left: 20,
-          right: 20,
+          right: 12,
         ),
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -303,7 +378,11 @@ class _TopHeader extends StatelessWidget {
                 Text('MedScan',
                     style: AppTheme.headlineMedium.copyWith(fontSize: 18)),
                 Text(
-                  isScanning ? 'Scanning…' : 'Paused',
+                  isVoiceListening
+                      ? 'Listening…'
+                      : isScanning
+                          ? 'Scanning…'
+                          : 'Paused',
                   style: AppTheme.bodyMedium.copyWith(fontSize: 11),
                 ),
               ],
@@ -326,12 +405,52 @@ class _TopHeader extends StatelessWidget {
                     : null,
               ),
             ),
-            const SizedBox(width: 12),
-            IconButton(
-              icon: const Icon(Icons.history_rounded,
-                  color: AppTheme.textSecondary),
-              onPressed: () {/* TODO: navigate to history */},
-              tooltip: 'Scan history',
+            const SizedBox(width: 14),
+            // ── Voice mic button ───────────────────────────────────────────
+            Semantics(
+              button: true,
+              label: isVoiceListening
+                  ? 'Microphone active. Listening for voice command.'
+                  : 'Tap to give a voice command. Say scan, stop, or help.',
+              child: GestureDetector(
+                onTap: onMicTap,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isVoiceListening
+                        ? AppTheme.danger.withValues(alpha: 0.85)
+                        : AppTheme.accent.withValues(alpha: 0.18),
+                    border: Border.all(
+                      color: isVoiceListening
+                          ? AppTheme.danger
+                          : AppTheme.accent,
+                      width: 2,
+                    ),
+                    boxShadow: isVoiceListening
+                        ? [
+                            BoxShadow(
+                              color: AppTheme.danger.withValues(alpha: 0.55),
+                              blurRadius: 14,
+                              spreadRadius: 2,
+                            ),
+                          ]
+                        : [
+                            BoxShadow(
+                              color: AppTheme.accent.withValues(alpha: 0.30),
+                              blurRadius: 8,
+                            ),
+                          ],
+                  ),
+                  child: Icon(
+                    isVoiceListening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                    color: isVoiceListening ? Colors.white : AppTheme.accent,
+                    size: 22,
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -340,13 +459,16 @@ class _TopHeader extends StatelessWidget {
   }
 }
 
-class _BottomBar extends StatelessWidget {
+/// Massive, screen-filling scan button that occupies the bottom ~40% of the
+/// screen. Intentionally huge so visually impaired users can tap it easily.
+/// Full [Semantics] label provided for screen-reader users.
+class _MegaScanButton extends StatelessWidget {
   final bool isScanning;
   final bool hasMatch;
   final VoidCallback onToggleScan;
   final VoidCallback onClear;
 
-  const _BottomBar({
+  const _MegaScanButton({
     required this.isScanning,
     required this.hasMatch,
     required this.onToggleScan,
@@ -355,113 +477,103 @@ class _BottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).padding.bottom + 20,
-        top: 20,
-        left: 24,
-        right: 24,
-      ),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [Colors.black.withValues(alpha: 0.85), Colors.transparent],
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          _CircleButton(
-            icon: Icons.delete_sweep_outlined,
-            label: 'Clear',
-            color: AppTheme.textSecondary,
-            onTap: onClear,
+    final screenHeight = MediaQuery.of(context).size.height;
+    final buttonHeight = screenHeight * 0.75; // 75 % of screen height
+    final bottomPad   = MediaQuery.of(context).padding.bottom;
+
+    final Color btnColor = hasMatch
+        ? AppTheme.success
+        : isScanning
+            ? AppTheme.danger
+            : AppTheme.accent;
+
+    final IconData btnIcon = hasMatch
+        ? Icons.check_circle_outline_rounded
+        : isScanning
+            ? Icons.stop_circle_outlined
+            : Icons.qr_code_scanner_rounded;
+
+    final String btnLabel = hasMatch
+        ? 'Medication identified. Tap to dismiss.'
+        : isScanning
+            ? 'Scanning active. Tap anywhere in the bottom half to stop.'
+            : 'Tap anywhere in the bottom half to start scanning.';
+
+    final String btnText = hasMatch
+        ? 'DISMISS'
+        : isScanning
+            ? 'STOP SCAN'
+            : 'START SCAN';
+
+    return Semantics(
+      button: true,
+      label: btnLabel,
+      child: GestureDetector(
+        onTap: hasMatch ? onClear : onToggleScan,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          height: buttonHeight + bottomPad,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.transparent,
+                btnColor.withValues(alpha: 0.82),
+                btnColor,
+              ],
+              stops: const [0.0, 0.35, 1.0],
+            ),
           ),
-          GestureDetector(
-            onTap: onToggleScan,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: hasMatch
-                    ? AppTheme.success
-                    : isScanning
-                        ? AppTheme.danger
-                        : AppTheme.primaryBlue,
-                boxShadow: [
-                  BoxShadow(
-                    color: (hasMatch
-                            ? AppTheme.success
-                            : isScanning
-                                ? AppTheme.danger
-                                : AppTheme.primaryBlue)
-                        .withValues(alpha: 0.5),
-                    blurRadius: 24,
-                    spreadRadius: 4,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: bottomPad),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // Pulsing icon
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  width: 88,
+                  height: 88,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black.withValues(alpha: 0.25),
+                    border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.6),
+                        width: 3),
                   ),
-                ],
-              ),
-              child: Icon(
-                hasMatch
-                    ? Icons.check_rounded
-                    : isScanning
-                        ? Icons.stop_rounded
-                        : Icons.qr_code_scanner_rounded,
-                color: Colors.white,
-                size: 32,
-              ),
+                  child: Icon(btnIcon,
+                      color: Colors.white, size: 48),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  btnText,
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                    letterSpacing: 2.5,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  hasMatch
+                      ? 'Tap to clear result'
+                      : isScanning
+                          ? 'Hold camera over medication label'
+                          : 'Tap anywhere here to begin',
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 15,
+                    color: Colors.white70,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+              ],
             ),
           ),
-          _CircleButton(
-            icon: Icons.settings_outlined,
-            label: 'Settings',
-            color: AppTheme.textSecondary,
-            onTap: () {/* TODO */},
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CircleButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _CircleButton({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: AppTheme.darkCard.withValues(alpha: 0.85),
-              border: Border.all(color: AppTheme.darkBorder),
-            ),
-            child: Icon(icon, color: color, size: 22),
-          ),
-          const SizedBox(height: 6),
-          Text(label,
-              style: AppTheme.bodyMedium
-                  .copyWith(fontSize: 11, color: color)),
-        ],
+        ),
       ),
     );
   }

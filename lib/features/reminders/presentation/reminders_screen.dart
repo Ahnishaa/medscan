@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/services/hive_service.dart';
 import '../../../core/services/notification_service.dart';
@@ -56,7 +56,7 @@ class _RemindersScreenState extends State<RemindersScreen>
   // ── Actions ─────────────────────────────────────────────────────────────────
 
   Future<void> _pickTime() async {
-    HapticFeedback.selectionClick();
+    HapticFeedback.heavyImpact();
     final picked = await showTimePicker(
       context: context,
       initialTime: _savedTime ?? TimeOfDay.now(),
@@ -95,8 +95,17 @@ class _RemindersScreenState extends State<RemindersScreen>
   Future<void> _saveAndSchedule(TimeOfDay time) async {
     setState(() => _isSaving = true);
 
-    // Request notification permission on Android 13+.
-    await NotificationService.instance.requestPermission();
+    // Request Android 13+ POST_NOTIFICATIONS permission.
+    // Wrapped in a 5-second timeout to prevent an infinite spinner if the
+    // system dialog stalls or is slow to respond.
+    try {
+      await NotificationService.instance
+          .requestPermission()
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Timeout or denial — continue anyway; the reminder may not fire
+      // if permission was denied, but we should not block the user.
+    }
 
     // Schedule the daily recurring notification.
     await NotificationService.instance.scheduleDailyReminder(
@@ -116,9 +125,12 @@ class _RemindersScreenState extends State<RemindersScreen>
         _savedTime = time;
         _isSaving = false;
       });
+      HapticFeedback.heavyImpact(); // strong confirmation buzz
 
+      // TTS confirmation — fires after _isSaving = false so the UI is
+      // already updated before the speech starts.
       TtsService.instance.speak(
-        'Reminder set for ${time.format(context)}.',
+        'Reminder successfully set for ${time.format(context)}.',
       );
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -145,6 +157,7 @@ class _RemindersScreenState extends State<RemindersScreen>
       );
     }
   }
+
 
   Future<void> _cancelReminder() async {
     final confirmed = await showDialog<bool>(

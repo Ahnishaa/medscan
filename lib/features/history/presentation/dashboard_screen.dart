@@ -155,6 +155,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildHeader(),
+
                 Expanded(
                   child: _loading
                       ? const Center(
@@ -303,6 +304,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 }
+
 
 // ── Scan button ───────────────────────────────────────────────────────────────
 

@@ -1,7 +1,7 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "source": "Ministry of Health Malaysia — Essential Medicines List",
-  "last_updated": "2025-01-01",
+  "last_updated": "2026-01-01",
   "medications": [
     {
       "id": "MOH-MY-0001",
@@ -102,6 +102,111 @@
       "allergy_flags": ["loratadine"],
       "warnings": "Consult a doctor if symptoms do not improve after 3 days. Use with caution in severe liver disease. Considered safe for daytime use.",
       "max_daily_dose": "10mg",
+      "controlled": false
+    },
+    {
+      "id": "MOH-MY-0006",
+      "name": "Omeprazole 20mg",
+      "brand_names": ["Losec", "Prilosec", "Omesec"],
+      "active_ingredient": "Omeprazole",
+      "dosage": "20mg",
+      "form": "Capsule",
+      "manufacturer": "AstraZeneca / Various",
+      "keywords": [
+        "omeprazole", "omeprazole 20", "omeprazole 20mg",
+        "losec", "prilosec", "omesec",
+        "proton pump", "acid reflux", "gastric",
+        "heartburn", "gerd", "20mg capsule"
+      ],
+      "instructions": "Take 1 capsule once daily before breakfast. Swallow whole — do not crush or chew. Treatment duration is usually 4 to 8 weeks.",
+      "side_effects": "Common: headache, stomach pain, nausea, diarrhoea. Long-term use may reduce magnesium and vitamin B12 levels.",
+      "allergy_flags": ["omeprazole", "proton pump inhibitor"],
+      "warnings": "Not recommended for long-term use without medical supervision. Report persistent stomach pain, unintended weight loss, or difficulty swallowing to your doctor immediately.",
+      "max_daily_dose": "40mg",
+      "controlled": false
+    },
+    {
+      "id": "MOH-MY-0007",
+      "name": "Amlodipine 5mg",
+      "brand_names": ["Norvasc", "Amlod", "Amlopin"],
+      "active_ingredient": "Amlodipine Besylate",
+      "dosage": "5mg",
+      "form": "Tablet",
+      "manufacturer": "Pfizer / Various",
+      "keywords": [
+        "amlodipine", "amlodipine 5", "amlodipine 5mg",
+        "norvasc", "amlod", "amlopin",
+        "blood pressure", "hypertension", "calcium channel",
+        "5mg tablet", "heart"
+      ],
+      "instructions": "Take 1 tablet once daily at the same time each day. Can be taken with or without food. Do not stop suddenly without consulting your doctor.",
+      "side_effects": "Common: ankle swelling, flushing, headache, dizziness. Usually mild and resolve with continued use.",
+      "allergy_flags": ["amlodipine"],
+      "warnings": "Do not stop taking without consulting your doctor — sudden withdrawal may worsen blood pressure. Report severe dizziness or irregular heartbeat immediately.",
+      "max_daily_dose": "10mg",
+      "controlled": false
+    },
+    {
+      "id": "MOH-MY-0008",
+      "name": "Atorvastatin 20mg",
+      "brand_names": ["Lipitor", "Torvast", "Atorva"],
+      "active_ingredient": "Atorvastatin Calcium",
+      "dosage": "20mg",
+      "form": "Tablet",
+      "manufacturer": "Pfizer / Various",
+      "keywords": [
+        "atorvastatin", "atorvastatin 20", "atorvastatin 20mg",
+        "lipitor", "torvast", "atorva",
+        "cholesterol", "statin", "lipid",
+        "20mg tablet"
+      ],
+      "instructions": "Take 1 tablet once daily, preferably in the evening. Can be taken with or without food. Continue even if you feel well.",
+      "side_effects": "Common: muscle pain, headache, nausea. Rare: liver problems, rhabdomyolysis (severe muscle breakdown).",
+      "allergy_flags": ["atorvastatin", "statin"],
+      "warnings": "Report unexplained muscle pain, tenderness, or weakness immediately. Regular liver function tests may be required. Avoid grapefruit juice. Not suitable during pregnancy.",
+      "max_daily_dose": "80mg",
+      "controlled": false
+    },
+    {
+      "id": "MOH-MY-0009",
+      "name": "Ibuprofen 400mg",
+      "brand_names": ["Brufen", "Advil", "Nurofen"],
+      "active_ingredient": "Ibuprofen",
+      "dosage": "400mg",
+      "form": "Tablet",
+      "manufacturer": "Various",
+      "keywords": [
+        "ibuprofen", "ibuprofen 400", "ibuprofen 400mg",
+        "brufen", "advil", "nurofen",
+        "pain", "anti-inflammatory", "nsaid",
+        "400mg tablet", "headache", "fever"
+      ],
+      "instructions": "Take 1 tablet every 6 to 8 hours as needed with food or milk. Do not exceed 3 tablets in 24 hours.",
+      "side_effects": "Common: stomach upset, nausea, heartburn. Prolonged use may increase risk of stomach ulcers and bleeding.",
+      "allergy_flags": ["ibuprofen", "nsaid", "aspirin"],
+      "warnings": "Take with food to protect the stomach. Do not use if you have a history of stomach ulcers, bleeding disorders, or aspirin allergy. Avoid in late pregnancy. Not suitable for people with severe kidney disease.",
+      "max_daily_dose": "1200mg",
+      "controlled": false
+    },
+    {
+      "id": "MOH-MY-0010",
+      "name": "Prednisolone 5mg",
+      "brand_names": ["Deltacortril", "Prelone", "Predmet"],
+      "active_ingredient": "Prednisolone",
+      "dosage": "5mg",
+      "form": "Tablet",
+      "manufacturer": "Various",
+      "keywords": [
+        "prednisolone", "prednisolone 5", "prednisolone 5mg",
+        "deltacortril", "prelone", "predmet",
+        "steroid", "corticosteroid", "anti-inflammatory",
+        "5mg tablet", "prednisone"
+      ],
+      "instructions": "Take as directed by your doctor, usually once daily in the morning with food. Do not stop suddenly — your doctor will reduce the dose gradually.",
+      "side_effects": "Common: increased appetite, mood changes, difficulty sleeping, stomach irritation. Long-term: weight gain, thinning bones, elevated blood sugar.",
+      "allergy_flags": ["prednisolone", "corticosteroid"],
+      "warnings": "NEVER stop this medication suddenly. Always carry a steroid alert card. Avoid live vaccines while taking this medicine. Report signs of infection, unusual bleeding, or vision changes to your doctor.",
+      "max_daily_dose": "60mg",
       "controlled": false
     }
   ]
