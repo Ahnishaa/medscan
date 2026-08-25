@@ -36,8 +36,8 @@ class AppConstants {
   static const double ttsRate = 0.5;
   static const String ttsLanguage = 'en-US';
 
-  // Biometric
-  static const int pinLength = 6;
+  // PIN authentication (biometric removed)
+  static const int pinLength = 4;
 
   // Scanner
   static const int scanConfidenceThreshold = 3; // frames must agree

@@ -87,10 +87,18 @@ class VoiceService {
   /// was denied.
   Future<bool> init() async {
     if (_initialised) return true;
-    _initialised = await _stt.initialize(
-      onError: (_) {/* non-fatal — handled per-session */},
-      debugLogging: false,
-    );
+    try {
+      _initialised = await _stt.initialize(
+        onError: (error) {
+          // Non-fatal — each session handles its own errors.
+          // ignore: avoid_print
+          print('[VoiceService] STT error: ${error.errorMsg}');
+        },
+        debugLogging: false,
+      );
+    } catch (e) {
+      _initialised = false;
+    }
     return _initialised;
   }
 
@@ -351,45 +359,60 @@ class VoiceService {
 
     _listening = true;
 
-    // Auditory + haptic: listening begins
+    // Auditory + haptic: listening begins.
     HapticFeedback.heavyImpact();
     await TtsService.instance.speak('Listening.');
 
-    final bool started = await _stt.listen(
-      listenOptions: SpeechListenOptions(
-        localeId: localeId,
-        onDevice: true,
-        listenMode: ListenMode.confirmation,
-        // Stop automatically after 5 s of silence.
-        pauseFor: const Duration(seconds: 5),
-      ),
-      onResult: (result) async {
-        if (!result.finalResult) return; // wait for final transcript
-        final words = result.recognizedWords.toLowerCase().trim();
-        _listening = false;
+    // Use a Completer so this method properly awaits the async onResult
+    // callback instead of returning before the result fires.
+    final Completer<String?> completer = Completer<String?>();
 
-        HapticFeedback.selectionClick(); // listening stopped
+    bool started = false;
+    try {
+      started = await _stt.listen(
+        listenOptions: SpeechListenOptions(
+          localeId: localeId,
+          onDevice: true,
+          listenMode: ListenMode.confirmation,
+          pauseFor: const Duration(seconds: 5),
+        ),
+        onResult: (result) {
+          if (!result.finalResult) return; // wait for final transcript
+          final words = result.recognizedWords.toLowerCase().trim();
+          if (!completer.isCompleted) completer.complete(words);
+        },
+      );
+    } catch (_) {
+      if (!completer.isCompleted) completer.complete(null);
+    }
 
-        if (words.isEmpty) {
-          await _noSpeechFallback();
-          return;
-        }
-
-        // ── Intent matching ────────────────────────────────────────────────
-        await _dispatchIntent(
-          words: words,
-          onScan: onScan,
-          onStop: onStop,
-          onDetails: onDetails,
-        );
-      },
-    );
-
-    // If the engine failed to start, reset state and alert the user.
     if (!started) {
       _listening = false;
-      await _noSpeechFallback();
+      if (!completer.isCompleted) completer.complete(null);
     }
+
+    // Timeout fallback: resolve after 8 s if the engine never fires.
+    Future.delayed(const Duration(seconds: 8), () {
+      if (!completer.isCompleted) completer.complete(null);
+    });
+
+    final words = await completer.future;
+    if (_stt.isListening) await _stt.stop();
+    _listening = false;
+    HapticFeedback.selectionClick(); // listening stopped haptic
+
+    if (words == null || words.isEmpty) {
+      await _noSpeechFallback();
+      return;
+    }
+
+    // ── Intent matching ──────────────────────────────────────────────────
+    await _dispatchIntent(
+      words: words,
+      onScan: onScan,
+      onStop: onStop,
+      onDetails: onDetails,
+    );
   }
 
   /// Cancels any active listen session.
@@ -413,30 +436,45 @@ class VoiceService {
     }
     if (_stt.isListening) await _stt.stop();
 
-    bool finished = false;
+    // Use a Completer so this method properly waits for the async speech
+    // result before returning to the caller.
+    final Completer<String?> completer = Completer<String?>();
 
-    await _stt.listen(
-      listenOptions: SpeechListenOptions(
-        localeId: localeId,
-        onDevice: true,
-        listenMode: ListenMode.dictation,
-        pauseFor: const Duration(seconds: 5),
-      ),
-      onResult: (r) {
-        if (!r.finalResult || finished) return;
-        finished = true;
-        onResult(r.recognizedWords);
-      },
-    );
+    try {
+      final started = await _stt.listen(
+        listenOptions: SpeechListenOptions(
+          localeId: localeId,
+          onDevice: true,
+          listenMode: ListenMode.dictation,
+          pauseFor: const Duration(seconds: 5),
+        ),
+        onResult: (r) {
+          if (!r.finalResult) return;
+          final text = r.recognizedWords.trim();
+          if (!completer.isCompleted) completer.complete(text);
+        },
+      );
 
-    // Auto-timeout fallback.
-    Future.delayed(const Duration(seconds: 8), () {
-      if (!finished) {
-        finished = true;
-        _stt.stop();
-        onTimeout();
+      if (!started) {
+        if (!completer.isCompleted) completer.complete(null);
       }
+    } catch (_) {
+      if (!completer.isCompleted) completer.complete(null);
+    }
+
+    // Auto-timeout fallback after 8 s.
+    Future.delayed(const Duration(seconds: 8), () {
+      if (!completer.isCompleted) completer.complete(null);
     });
+
+    final result = await completer.future;
+    if (_stt.isListening) await _stt.stop();
+
+    if (result != null && result.isNotEmpty) {
+      onResult(result);
+    } else {
+      onTimeout();
+    }
   }
 
   // ── Auto-dictation (hands-free: TTS prompt → auto-listen) ────────────────

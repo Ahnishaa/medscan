@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:local_auth/local_auth.dart';
 import '../../../core/services/hive_service.dart';
+import '../../../core/services/voice_service.dart';
 import '../../../core/theme/app_theme.dart';
 
-/// Biometric + PIN authentication screen.
+/// PIN-only authentication screen (biometric/fingerprint removed).
 ///
-/// Flow:
-///   1. On mount, immediately attempt biometric auth (fingerprint / Face ID).
-///   2. If biometrics succeed → call [onAuthenticated].
-///   3. If biometrics are unavailable or the user taps "Use PIN" → show PIN pad.
-///   4. PIN pad validates a 6-digit code.
-///   5. Any failure shows an accessible error and a retry affordance.
+/// Flow (first-time user — no PIN saved yet):
+///   1. Show 4-digit PIN setup (create new PIN).
+///   2. Confirm PIN entry.
+///   3. Save PIN, then immediately trigger the Audio Guidebook via VoiceService.
+///   4. Call [onAuthenticated] when the guidebook finishes.
+///
+/// Flow (returning user — PIN already saved):
+///   1. Show 4-digit PIN entry.
+///   2. Validate against saved PIN.
+///   3. Call [onAuthenticated] on success.
 class AuthScreen extends StatefulWidget {
   final VoidCallback onAuthenticated;
 
@@ -23,196 +27,178 @@ class AuthScreen extends StatefulWidget {
 
 // ── Modes ──────────────────────────────────────────────────────────────────────
 
-enum _AuthMode { biometric, pin }
+enum _PinScreenMode {
+  /// First-time user: create a new 4-digit PIN.
+  setup,
 
-enum _AuthStatus { idle, authenticating, success, failed, unavailable }
+  /// First-time user: re-enter the new PIN to confirm it.
+  confirm,
+
+  /// Returning user: enter existing 4-digit PIN to authenticate.
+  enter,
+}
 
 // ── State ──────────────────────────────────────────────────────────────────────
 
-class _AuthScreenState extends State<AuthScreen>
-    with SingleTickerProviderStateMixin {
-  final LocalAuthentication _auth = LocalAuthentication();
+class _AuthScreenState extends State<AuthScreen> {
+  /// Mode is determined once on init and never changes mid-session.
+  late _PinScreenMode _mode;
 
-  _AuthMode _mode = _AuthMode.biometric;
-  _AuthStatus _status = _AuthStatus.idle;
+  /// The first PIN entered during setup (held until confirm step).
+  String _setupPin = '';
 
-  String _errorMessage = '';
-  bool _hasBiometrics = false;
-
-  // PIN entry state
-  // Read from Hive so Reset PIN in Settings takes immediate effect.
-  // Falls back to '123456' if no PIN has ever been saved.
-  String get _correctPin => HiveService.instance.savedPin ?? '123456';
+  /// The currently entered digits (cleared on each attempt / confirmation).
   String _enteredPin = '';
-  bool _pinShaking = false;
 
-  // Animation controller for the fingerprint icon pulse
-  late final AnimationController _pulseCtrl;
-  late final Animation<double> _pulseAnim;
+  bool _pinShaking  = false;
+  bool _isSuccess   = false;
+  String _errorMessage = '';
+
+  static const int _pinLength = 4;
 
   @override
   void initState() {
     super.initState();
-
-    _pulseCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
-
-    _pulseAnim = Tween<double>(begin: 0.85, end: 1.0).animate(
-      CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
-    );
-
-    _checkBiometricsAndPrompt();
+    _mode = HiveService.instance.savedPin == null
+        ? _PinScreenMode.setup
+        : _PinScreenMode.enter;
   }
 
-  @override
-  void dispose() {
-    _pulseCtrl.dispose();
-    super.dispose();
-  }
-
-  // ── Biometric flow ─────────────────────────────────────────────────────────
-
-  Future<void> _checkBiometricsAndPrompt() async {
-    final canCheck = await _auth.canCheckBiometrics;
-    final isSupported = await _auth.isDeviceSupported();
-    setState(() => _hasBiometrics = canCheck && isSupported);
-
-    if (_hasBiometrics) {
-      await _attemptBiometric();
-    } else {
-      setState(() {
-        _mode = _AuthMode.pin;
-        _status = _AuthStatus.unavailable;
-        _errorMessage = 'Biometrics not available on this device.';
-      });
-    }
-  }
-
-  Future<void> _attemptBiometric() async {
-    if (_status == _AuthStatus.authenticating) return;
-    setState(() {
-      _status = _AuthStatus.authenticating;
-      _errorMessage = '';
-    });
-
-    try {
-      final didAuth = await _auth
-          .authenticate(
-            localizedReason: 'Authenticate to access your medication scanner',
-            options: const AuthenticationOptions(
-              biometricOnly: true,
-              stickyAuth: true,
-            ),
-          )
-          .timeout(
-            const Duration(seconds: 10),
-            onTimeout: () => false, // treat timeout as cancellation
-          );
-
-      if (!mounted) return;
-
-      if (didAuth) {
-        _onSuccess();
-      } else {
-        // User cancelled — fall straight to PIN so they are never locked out.
-        _switchToPin();
-      }
-    } on PlatformException catch (e) {
-      if (!mounted) return;
-      // Any platform error immediately falls back to PIN.
-      setState(() {
-        _mode = _AuthMode.pin;
-        _status = _AuthStatus.failed;
-        _errorMessage = _friendlyAuthError(e.code);
-      });
-    } catch (_) {
-      if (!mounted) return;
-      // Unknown error — fall back to PIN silently.
-      _switchToPin();
-    }
-  }
-
-  String _friendlyAuthError(String code) {
-    switch (code) {
-      case 'NotAvailable':
-        return 'Biometrics not set up on this device.';
-      case 'LockedOut':
-        return 'Too many attempts. Please use your PIN.';
-      case 'PermanentlyLockedOut':
-        return 'Biometrics locked. Please use your PIN.';
-      default:
-        return 'Biometrics failed. Tap to retry.';
-    }
-  }
-
-  // ── PIN flow ───────────────────────────────────────────────────────────────
+  // ── PIN digit entry ────────────────────────────────────────────────────────
 
   void _onPinDigit(String digit) {
-    if (_enteredPin.length >= 6) return;
-    setState(() => _enteredPin += digit);
-
-    if (_enteredPin.length == 6) {
-      _validatePin();
+    if (_enteredPin.length >= _pinLength) return;
+    setState(() {
+      _enteredPin += digit;
+      _errorMessage = '';
+    });
+    if (_enteredPin.length == _pinLength) {
+      _onPinComplete();
     }
   }
 
   void _onPinDelete() {
     if (_enteredPin.isEmpty) return;
-    setState(() =>
-        _enteredPin = _enteredPin.substring(0, _enteredPin.length - 1));
+    setState(() {
+      _enteredPin = _enteredPin.substring(0, _enteredPin.length - 1);
+      _errorMessage = '';
+    });
   }
 
-  Future<void> _validatePin() async {
+  // ── PIN completion logic ───────────────────────────────────────────────────
+
+  Future<void> _onPinComplete() async {
     await Future.delayed(const Duration(milliseconds: 120));
-    if (_enteredPin == _correctPin) {
-      _onSuccess();
-    } else {
-      setState(() => _pinShaking = true);
-      HapticFeedback.vibrate();
-      await Future.delayed(const Duration(milliseconds: 500));
+    if (!mounted) return;
+
+    switch (_mode) {
+      case _PinScreenMode.setup:
+        // Store first entry, move to confirm step.
+        setState(() {
+          _setupPin = _enteredPin;
+          _enteredPin = '';
+          _mode = _PinScreenMode.confirm;
+          _errorMessage = '';
+        });
+        break;
+
+      case _PinScreenMode.confirm:
+        if (_enteredPin == _setupPin) {
+          // PINs match — save and play guidebook.
+          HiveService.instance.savedPin = _enteredPin;
+          await _triggerGuidebook();
+        } else {
+          _shakeAndReset('PINs do not match. Please try again.');
+          // Reset back to setup so user creates a fresh PIN.
+          await Future.delayed(const Duration(milliseconds: 500));
+          if (mounted) {
+            setState(() {
+              _setupPin = '';
+              _mode = _PinScreenMode.setup;
+            });
+          }
+        }
+        break;
+
+      case _PinScreenMode.enter:
+        if (_enteredPin == (HiveService.instance.savedPin ?? '')) {
+          _onSuccess();
+        } else {
+          _shakeAndReset('Incorrect PIN. Please try again.');
+        }
+        break;
+    }
+  }
+
+  void _shakeAndReset(String message) {
+    HapticFeedback.vibrate();
+    setState(() => _pinShaking = true);
+    Future.delayed(const Duration(milliseconds: 500), () {
       if (mounted) {
         setState(() {
           _pinShaking = false;
           _enteredPin = '';
-          _errorMessage = 'Incorrect PIN. Please try again.';
+          _errorMessage = message;
         });
       }
-    }
+    });
   }
 
+  /// Called when a returning user's PIN is validated successfully.
   void _onSuccess() {
-    setState(() => _status = _AuthStatus.success);
+    setState(() => _isSuccess = true);
     HapticFeedback.heavyImpact();
     Future.delayed(const Duration(milliseconds: 400), widget.onAuthenticated);
   }
 
-  void _switchToPin() {
-    setState(() {
-      _mode = _AuthMode.pin;
-      _status = _AuthStatus.idle;
-      _errorMessage = '';
-      _enteredPin = '';
-    });
+  /// Called after a new PIN is set up. Plays the mandatory Audio Guidebook,
+  /// then calls [onAuthenticated] when the guidebook completes.
+  Future<void> _triggerGuidebook() async {
+    setState(() => _isSuccess = true);
+    HapticFeedback.heavyImpact();
+
+    final ok = await VoiceService.instance.init();
+    if (!ok || !mounted) {
+      // Voice not available — skip guidebook and proceed directly.
+      widget.onAuthenticated();
+      return;
+    }
+
+    await VoiceService.instance.playAudioGuidebook(
+      onComplete: () {
+        if (mounted) widget.onAuthenticated();
+      },
+    );
   }
 
-  void _switchToBiometric() {
-    setState(() {
-      _mode = _AuthMode.biometric;
-      _status = _AuthStatus.idle;
-      _errorMessage = '';
-      _enteredPin = '';
-    });
-    _attemptBiometric();
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  String get _title {
+    switch (_mode) {
+      case _PinScreenMode.setup:
+        return 'Create Your PIN';
+      case _PinScreenMode.confirm:
+        return 'Confirm Your PIN';
+      case _PinScreenMode.enter:
+        return 'Enter PIN';
+    }
+  }
+
+  String get _subtitle {
+    switch (_mode) {
+      case _PinScreenMode.setup:
+        return 'Choose a 4-digit PIN to secure MedScan.';
+      case _PinScreenMode.confirm:
+        return 'Enter the same PIN again to confirm.';
+      case _PinScreenMode.enter:
+        return 'Enter your 4-digit security PIN.';
+    }
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    final isSuccess = _status == _AuthStatus.success;
-
     return Scaffold(
       backgroundColor: AppTheme.darkBackground,
       body: Stack(
@@ -267,87 +253,53 @@ class _AuthScreenState extends State<AuthScreen>
                   child: child,
                 ),
               ),
-              child: isSuccess
+              child: _isSuccess
                   ? const _SuccessView(key: ValueKey('success'))
-                  : _mode == _AuthMode.biometric
-                      ? _BiometricView(
-                          key: const ValueKey('biometric'),
-                          status: _status,
-                          pulseAnim: _pulseAnim,
-                          hasBiometrics: _hasBiometrics,
-                          errorMessage: _errorMessage,
-                          onRetry: _attemptBiometric,
-                          onUsePin: _switchToPin,
-                        )
-                      : _PinView(
-                          key: const ValueKey('pin'),
-                          enteredPin: _enteredPin,
-                          isShaking: _pinShaking,
-                          errorMessage: _errorMessage,
-                          hasBiometrics: _hasBiometrics,
-                          onDigit: _onPinDigit,
-                          onDelete: _onPinDelete,
-                          onUseBiometric: _switchToBiometric,
-                        ),
+                  : _PinView(
+                      key: ValueKey(_mode.name),
+                      title: _title,
+                      subtitle: _subtitle,
+                      enteredPin: _enteredPin,
+                      pinLength: _pinLength,
+                      isShaking: _pinShaking,
+                      errorMessage: _errorMessage,
+                      onDigit: _onPinDigit,
+                      onDelete: _onPinDelete,
+                    ),
             ),
           ),
-
-          // ── DEV-MODE bypass ───────────────────────────────────────────────
-          // TODO: Remove before production release.
-          if (!isSuccess)
-            Positioned(
-              bottom: MediaQuery.of(context).padding.bottom + 12,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Semantics(
-                  button: true,
-                  label: 'Bypass authentication — developer mode only',
-                  child: TextButton(
-                    onPressed: widget.onAuthenticated,
-                    style: TextButton.styleFrom(
-                      foregroundColor:
-                          AppTheme.textSecondary.withValues(alpha: 0.55),
-                    ),
-                    child: const Text(
-                      'Bypass Auth (Dev Mode)',
-                      style: TextStyle(fontSize: 11),
-                    ),
-                  ),
-                ),
-              ),
-            ),
         ],
       ),
     );
   }
 }
 
-// ── Biometric view ─────────────────────────────────────────────────────────────
+// ── PIN view ───────────────────────────────────────────────────────────────────
 
-class _BiometricView extends StatelessWidget {
-  final _AuthStatus status;
-  final Animation<double> pulseAnim;
-  final bool hasBiometrics;
+class _PinView extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final String enteredPin;
+  final int pinLength;
+  final bool isShaking;
   final String errorMessage;
-  final VoidCallback onRetry;
-  final VoidCallback onUsePin;
+  final ValueChanged<String> onDigit;
+  final VoidCallback onDelete;
 
-  const _BiometricView({
+  const _PinView({
     super.key,
-    required this.status,
-    required this.pulseAnim,
-    required this.hasBiometrics,
+    required this.title,
+    required this.subtitle,
+    required this.enteredPin,
+    required this.pinLength,
+    required this.isShaking,
     required this.errorMessage,
-    required this.onRetry,
-    required this.onUsePin,
+    required this.onDigit,
+    required this.onDelete,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isLoading = status == _AuthStatus.authenticating;
-    final isFailed = status == _AuthStatus.failed;
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 32),
       child: Column(
@@ -377,159 +329,15 @@ class _BiometricView extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           Text('MedScan', style: AppTheme.displayLarge),
-          const SizedBox(height: 8),
-          Text(
-            'Your private medication assistant',
-            style: AppTheme.bodyMedium,
-            textAlign: TextAlign.center,
-          ),
-
-          const SizedBox(height: 64),
-
-          // ── Fingerprint prompt ─────────────────────────────────────────────
-          GestureDetector(
-            onTap: isLoading ? null : onRetry,
-            child: ScaleTransition(
-              scale: isLoading
-                  ? pulseAnim
-                  : const AlwaysStoppedAnimation(1.0),
-              child: Container(
-                width: 96,
-                height: 96,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isFailed
-                      ? AppTheme.danger.withValues(alpha: 0.12)
-                      : isLoading
-                          ? AppTheme.primaryBlue.withValues(alpha: 0.12)
-                          : AppTheme.darkCard,
-                  border: Border.all(
-                    color: isFailed
-                        ? AppTheme.danger.withValues(alpha: 0.6)
-                        : isLoading
-                            ? AppTheme.primaryBlue
-                            : AppTheme.darkBorder,
-                    width: 2,
-                  ),
-                  boxShadow: isLoading
-                      ? [
-                          BoxShadow(
-                            color:
-                                AppTheme.primaryBlue.withValues(alpha: 0.30),
-                            blurRadius: 24,
-                            spreadRadius: 4,
-                          ),
-                        ]
-                      : null,
-                ),
-                child: isLoading
-                    ? const Center(
-                        child: CircularProgressIndicator(
-                          color: AppTheme.primaryBlue,
-                          strokeWidth: 2.5,
-                        ),
-                      )
-                    : Icon(
-                        Icons.fingerprint_rounded,
-                        color:
-                            isFailed ? AppTheme.danger : AppTheme.primaryBlue,
-                        size: 52,
-                      ),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 20),
-
-          // ── Status text ────────────────────────────────────────────────────
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            child: Text(
-              key: ValueKey(errorMessage + status.name),
-              isLoading
-                  ? 'Authenticating…'
-                  : isFailed && errorMessage.isNotEmpty
-                      ? errorMessage
-                      : 'Touch the sensor or tap to authenticate',
-              style: AppTheme.bodyMedium.copyWith(
-                color:
-                    isFailed ? AppTheme.danger : AppTheme.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ),
-
-          if (isFailed) ...[
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded, size: 16),
-              label: const Text('Retry'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppTheme.primaryBlue,
-              ),
-            ),
-          ],
-
           const SizedBox(height: 48),
 
-          // ── Use PIN button ─────────────────────────────────────────────────
-          OutlinedButton.icon(
-            onPressed: onUsePin,
-            icon: const Icon(Icons.pin_outlined, size: 18),
-            label: const Text('Use PIN instead'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppTheme.textSecondary,
-              side: const BorderSide(color: AppTheme.darkBorder),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── PIN view ───────────────────────────────────────────────────────────────────
-
-class _PinView extends StatelessWidget {
-  final String enteredPin;
-  final bool isShaking;
-  final String errorMessage;
-  final bool hasBiometrics;
-  final ValueChanged<String> onDigit;
-  final VoidCallback onDelete;
-  final VoidCallback onUseBiometric;
-
-  const _PinView({
-    super.key,
-    required this.enteredPin,
-    required this.isShaking,
-    required this.errorMessage,
-    required this.hasBiometrics,
-    required this.onDigit,
-    required this.onDelete,
-    required this.onUseBiometric,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
           const Icon(Icons.lock_outline_rounded,
               color: AppTheme.accent, size: 40),
           const SizedBox(height: 16),
-          Text('Enter PIN', style: AppTheme.headlineMedium),
+          Text(title, style: AppTheme.headlineMedium),
           const SizedBox(height: 8),
           Text(
-            'Enter your 6-digit security PIN',
+            subtitle,
             style: AppTheme.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -537,7 +345,7 @@ class _PinView extends StatelessWidget {
 
           // ── PIN dots ──────────────────────────────────────────────────────
           _PinDots(
-            length: 6,
+            length: pinLength,
             filled: enteredPin.length,
             isShaking: isShaking,
             hasError: errorMessage.isNotEmpty,
@@ -563,19 +371,6 @@ class _PinView extends StatelessWidget {
 
           // ── Number pad ────────────────────────────────────────────────────
           _NumberPad(onDigit: onDigit, onDelete: onDelete),
-
-          const SizedBox(height: 28),
-
-          // ── Switch back to biometrics ─────────────────────────────────────
-          if (hasBiometrics)
-            TextButton.icon(
-              onPressed: onUseBiometric,
-              icon: const Icon(Icons.fingerprint_rounded, size: 18),
-              label: const Text('Use biometrics'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppTheme.textSecondary,
-              ),
-            ),
         ],
       ),
     );
@@ -615,9 +410,9 @@ class _PinDots extends StatelessWidget {
           final isFilled = i < filled;
           return AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            margin: const EdgeInsets.symmetric(horizontal: 8),
-            width: 16,
-            height: 16,
+            margin: const EdgeInsets.symmetric(horizontal: 10),
+            width: 20,
+            height: 20,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: isFilled
@@ -779,9 +574,9 @@ class _SuccessView extends StatelessWidget {
                 color: AppTheme.success, size: 52),
           ),
           const SizedBox(height: 20),
-          Text('Authenticated', style: AppTheme.headlineMedium),
+          Text('PIN Saved', style: AppTheme.headlineMedium),
           const SizedBox(height: 8),
-          Text('Opening MedScan\u2026', style: AppTheme.bodyMedium),
+          Text('Playing audio guide…', style: AppTheme.bodyMedium),
         ],
       ),
     );

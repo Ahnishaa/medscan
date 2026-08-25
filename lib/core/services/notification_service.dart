@@ -45,6 +45,11 @@ class NotificationService {
 
     await _plugin.initialize(initSettings);
     _initialised = true;
+
+    // Request Android POST_NOTIFICATIONS permission proactively here,
+    // NOT inside scheduleDailyReminder, to prevent a UI-thread deadlock
+    // when the permission dialog fires from inside an async save flow.
+    await requestPermission();
   }
 
   // ── Permission request ─────────────────────────────────────────────────────

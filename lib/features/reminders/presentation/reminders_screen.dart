@@ -95,27 +95,30 @@ class _RemindersScreenState extends State<RemindersScreen>
   Future<void> _saveAndSchedule(TimeOfDay time) async {
     setState(() => _isSaving = true);
 
-    // Note: notification permission is requested once at app startup.
-    // We do NOT await it here — the system dialog caused an infinite
-    // loading deadlock that blocked the entire UI.
-
-    // Schedule the daily recurring notification.
-    await NotificationService.instance.scheduleDailyReminder(
-      id: _notificationId,
-      title: '💊 Medication Reminder',
-      body: 'Time to take your medication. Stay healthy!',
-      hour: time.hour,
-      minute: time.minute,
-    );
+    try {
+      // Schedule the daily recurring notification.
+      await NotificationService.instance.scheduleDailyReminder(
+        id: _notificationId,
+        title: '💊 Medication Reminder',
+        body: 'Time to take your medication. Stay healthy!',
+        hour: time.hour,
+        minute: time.minute,
+      );
+    } catch (e) {
+      // Scheduling failure is non-fatal — persist the time anyway so the
+      // UI reflects the user's intent even if the OS denied the permission.
+      // ignore: avoid_print
+      print('[Reminders] Notification scheduling error: $e');
+    }
 
     // Persist the time in Hive so it survives restarts.
-    HiveService.instance.reminderHour = time.hour;
+    HiveService.instance.reminderHour   = time.hour;
     HiveService.instance.reminderMinute = time.minute;
 
     if (mounted) {
       setState(() {
         _savedTime = time;
-        _isSaving = false;
+        _isSaving  = false;
       });
       HapticFeedback.heavyImpact(); // strong confirmation buzz
 

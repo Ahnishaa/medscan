@@ -91,19 +91,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     HiveService.instance.caretakerPhone   = _phoneCtrl.text.trim();
     HiveService.instance.onboardingComplete = true;
 
-    // Transition to the Audio Guidebook page.
-    setState(() {
-      _saving = false;
-      _page = 3;
-    });
+    setState(() => _saving = false);
 
-    // Play the mandatory Audio Guidebook via VoiceService.
-    await VoiceService.instance.playAudioGuidebook(
-      onComplete: () {
-        if (!mounted) return;
-        widget.onComplete();
-      },
-    );
+    // Proceed to the next screen (AuthScreen will handle PIN setup
+    // and then play the Audio Guidebook automatically).
+    if (mounted) widget.onComplete();
   }
 
   void _nextPage() {

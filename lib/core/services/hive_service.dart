@@ -76,15 +76,25 @@ class HiveService {
   int? get reminderHour =>
       preferencesBox.get(AppConstants.keyReminderHour) as int?;
 
-  set reminderHour(int? hour) =>
+  set reminderHour(int? hour) {
+    if (hour == null) {
+      preferencesBox.delete(AppConstants.keyReminderHour);
+    } else {
       preferencesBox.put(AppConstants.keyReminderHour, hour);
+    }
+  }
 
   /// Saved daily reminder minute (0–59). Returns null if no reminder is set.
   int? get reminderMinute =>
       preferencesBox.get(AppConstants.keyReminderMinute) as int?;
 
-  set reminderMinute(int? minute) =>
+  set reminderMinute(int? minute) {
+    if (minute == null) {
+      preferencesBox.delete(AppConstants.keyReminderMinute);
+    } else {
       preferencesBox.put(AppConstants.keyReminderMinute, minute);
+    }
+  }
 
   /// The user's saved 6-digit PIN. Returns null when no PIN has been saved
   /// (the auth screen falls back to the default '123456' in that case).

@@ -179,21 +179,75 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
             bottom: 0,
             left: 0,
             right: 0,
-            child: _MegaScanButton(
-              isScanning: state.isScanning,
-              hasMatch: state.hasMatch,
-              onToggleScan: () {
-                HapticFeedback.heavyImpact();
-                if (state.isScanning) {
-                  ref.read(ocrScannerProvider.notifier).stopScanning();
-                } else {
-                  ref.read(ocrScannerProvider.notifier).startScanning();
-                }
-              },
-              onClear: () {
-                HapticFeedback.heavyImpact();
-                ref.read(ocrScannerProvider.notifier).clearResult();
-              },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // ── Prominent History button (always visible) ───────────────────
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+                  child: Semantics(
+                    button: true,
+                    label: 'Open scan history',
+                    child: GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        TtsService.instance.speak('Opening scan history.');
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const DashboardScreen(),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        height: 50,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.3),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: const [
+                            Icon(Icons.history_rounded,
+                                color: Colors.white, size: 20),
+                            SizedBox(width: 8),
+                            Text(
+                              'HISTORY',
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                                letterSpacing: 1.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // ── Mega scan button ────────────────────────────────────────────
+                _MegaScanButton(
+                  isScanning: state.isScanning,
+                  hasMatch: state.hasMatch,
+                  onToggleScan: () {
+                    HapticFeedback.heavyImpact();
+                    if (state.isScanning) {
+                      ref.read(ocrScannerProvider.notifier).stopScanning();
+                    } else {
+                      ref.read(ocrScannerProvider.notifier).startScanning();
+                    }
+                  },
+                  onClear: () {
+                    HapticFeedback.heavyImpact();
+                    ref.read(ocrScannerProvider.notifier).clearResult();
+                  },
+                ),
+              ],
             ),
           ),
         ],
@@ -210,31 +264,44 @@ class _CameraLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // sensorOrientation: clockwise degrees the raw sensor image is rotated
-    // relative to the device's natural (portrait) orientation.
-    // Most Android back cameras report 90° — raw frame needs 1 quarter-turn.
-    final sensor = controller.description.sensorOrientation;
+    // Most Android back cameras have a 90° sensor offset — the raw preview
+    // frame is landscape while the device is held portrait. We rotate it so
+    // it appears upright, then use a clipped FittedBox so it fills the screen
+    // without any letterboxing or pixel stretching.
+    final sensor       = controller.description.sensorOrientation;
     final quarterTurns = (sensor ~/ 90) % 4;
 
-    // Use AspectRatio based on the true post-rotation preview dimensions to
-    // prevent horizontal / vertical stretching. BoxFit.cover is NOT used here
-    // because it would crop. Instead the preview fills width and the height
-    // is constrained naturally by its own aspect ratio.
-    final previewSize = controller.value.previewSize!;
-    final isRotated = quarterTurns.isOdd;
+    final previewSize   = controller.value.previewSize!;
+    final isRotated     = quarterTurns.isOdd;
     final displayWidth  = isRotated ? previewSize.height : previewSize.width;
     final displayHeight = isRotated ? previewSize.width  : previewSize.height;
-    final aspectRatio   = displayWidth / displayHeight;
+    final cameraAspectRatio = displayWidth / displayHeight;
 
-    return Center(
-      child: AspectRatio(
-        aspectRatio: aspectRatio,
-        child: RotatedBox(
-          quarterTurns: quarterTurns,
-          child: CameraPreview(controller),
+    return LayoutBuilder(builder: (context, constraints) {
+      final screenWidth  = constraints.maxWidth;
+      final screenHeight = constraints.maxHeight;
+
+      // Scale the camera output so it COVERS the screen (like BoxFit.cover),
+      // then clip the overflow. This prevents any black bars or stretching.
+      final screenAspect = screenWidth / screenHeight;
+      final double scale = cameraAspectRatio > screenAspect
+          ? screenHeight / (screenWidth / cameraAspectRatio) // height-limited
+          : screenWidth  / (screenHeight * cameraAspectRatio); // width-limited
+
+      return ClipRect(
+        child: OverflowBox(
+          maxWidth:  screenWidth  * scale,
+          maxHeight: screenHeight * scale,
+          child: AspectRatio(
+            aspectRatio: cameraAspectRatio,
+            child: RotatedBox(
+              quarterTurns: quarterTurns,
+              child: CameraPreview(controller),
+            ),
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 }
 
