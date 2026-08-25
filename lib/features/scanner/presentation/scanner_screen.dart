@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/ocr_service.dart';
+import '../../../core/services/tts_service.dart';
 import '../../../core/services/voice_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/ocr_text_overlay.dart';
 import '../../../shared/widgets/medication_match_card.dart';
+import '../../history/presentation/dashboard_screen.dart';
 
 /// The primary MedScan screen — live camera feed with OCR overlay and
 /// medication match results. Fully accessible with TTS + haptic feedback.
@@ -135,8 +137,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
               child: Container(color: Colors.black),
             ),
 
-          // ── Viewfinder corners ─────────────────────────────────────────────
-          if (!state.hasMatch) const _ScanViewfinder(),
+          // Viewfinder removed — was rendering distorted corner overlays.
 
           // ── Top header ─────────────────────────────────────────────────────
           _TopHeader(
@@ -211,35 +212,26 @@ class _CameraLayer extends StatelessWidget {
   Widget build(BuildContext context) {
     // sensorOrientation: clockwise degrees the raw sensor image is rotated
     // relative to the device's natural (portrait) orientation.
-    //
-    // Most Android back cameras report 90° — meaning the raw frame is
-    // landscape-rotated and needs 1 quarter-turn counter-clockwise to appear
-    // upright in portrait mode.
-    //
-    // We derive quarterTurns by dividing by 90, then take modulo 4 so any
-    // out-of-spec value (e.g. 360) collapses correctly.
+    // Most Android back cameras report 90° — raw frame needs 1 quarter-turn.
     final sensor = controller.description.sensorOrientation;
     final quarterTurns = (sensor ~/ 90) % 4;
 
-    // After applying the rotation, the display dimensions are swapped when
-    // quarterTurns is odd (90° or 270°).
+    // Use AspectRatio based on the true post-rotation preview dimensions to
+    // prevent horizontal / vertical stretching. BoxFit.cover is NOT used here
+    // because it would crop. Instead the preview fills width and the height
+    // is constrained naturally by its own aspect ratio.
     final previewSize = controller.value.previewSize!;
     final isRotated = quarterTurns.isOdd;
     final displayWidth  = isRotated ? previewSize.height : previewSize.width;
     final displayHeight = isRotated ? previewSize.width  : previewSize.height;
+    final aspectRatio   = displayWidth / displayHeight;
 
-    return ClipRect(
-      child: SizedBox.expand(
-        child: FittedBox(
-          fit: BoxFit.cover,
-          child: SizedBox(
-            width: displayWidth,
-            height: displayHeight,
-            child: RotatedBox(
-              quarterTurns: quarterTurns,
-              child: CameraPreview(controller),
-            ),
-          ),
+    return Center(
+      child: AspectRatio(
+        aspectRatio: aspectRatio,
+        child: RotatedBox(
+          quarterTurns: quarterTurns,
+          child: CameraPreview(controller),
         ),
       ),
     );
@@ -277,69 +269,6 @@ class _CameraPlaceholder extends StatelessWidget {
   }
 }
 
-class _ScanViewfinder extends StatelessWidget {
-  const _ScanViewfinder();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: CustomPaint(
-        size: const Size(260, 160),
-        painter: _CornerPainter(),
-      ),
-    );
-  }
-}
-
-class _CornerPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = AppTheme.accent
-      ..strokeWidth = 3.5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    const cl = 28.0;
-    const r = 8.0;
-
-    // Top-left
-    canvas.drawPath(
-        Path()
-          ..moveTo(0, cl + r)
-          ..arcToPoint(const Offset(r, r), radius: const Radius.circular(r))
-          ..lineTo(cl, 0),
-        paint);
-    // Top-right
-    canvas.drawPath(
-        Path()
-          ..moveTo(size.width - cl, 0)
-          ..lineTo(size.width - r, 0)
-          ..arcToPoint(Offset(size.width, r), radius: const Radius.circular(r))
-          ..lineTo(size.width, cl + r),
-        paint);
-    // Bottom-left
-    canvas.drawPath(
-        Path()
-          ..moveTo(0, size.height - cl - r)
-          ..arcToPoint(Offset(r, size.height - r),
-              radius: const Radius.circular(r))
-          ..lineTo(cl, size.height),
-        paint);
-    // Bottom-right
-    canvas.drawPath(
-        Path()
-          ..moveTo(size.width - cl, size.height)
-          ..lineTo(size.width - r, size.height)
-          ..arcToPoint(Offset(size.width, size.height - r),
-              radius: const Radius.circular(r), clockwise: false)
-          ..lineTo(size.width, size.height - cl - r),
-        paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
 
 class _TopHeader extends StatelessWidget {
   final bool isScanning;
@@ -396,30 +325,40 @@ class _TopHeader extends StatelessWidget {
               ],
             ),
             const Spacer(),
-            // Live scanning indicator dot
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 400),
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: isScanning ? AppTheme.success : AppTheme.textDisabled,
-                boxShadow: isScanning
-                    ? [
-                        BoxShadow(
-                            color: AppTheme.success.withValues(alpha: 0.6),
-                            blurRadius: 8)
-                      ]
-                    : null,
+            // ── History button ─────────────────────────────────────────────
+            Semantics(
+              button: true,
+              label: 'Open scan history',
+              child: GestureDetector(
+                onTap: () {
+                  TtsService.instance.speak('Opening scan history.');
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const DashboardScreen(),
+                    ),
+                  );
+                },
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.12),
+                    border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.4), width: 1.5),
+                  ),
+                  child: const Icon(Icons.history_rounded,
+                      color: Colors.white, size: 22),
+                ),
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 10),
             // ── Voice mic button ───────────────────────────────────────────
             Semantics(
               button: true,
               label: isVoiceListening
                   ? 'Microphone active. Listening for voice command.'
-                  : 'Tap to give a voice command. Say scan, stop, or help.',
+                  : 'Tap to give a voice command. Say scan, stop, SOS, or details.',
               child: GestureDetector(
                 onTap: onMicTap,
                 child: AnimatedContainer(
@@ -432,9 +371,7 @@ class _TopHeader extends StatelessWidget {
                         ? AppTheme.danger.withValues(alpha: 0.85)
                         : AppTheme.accent.withValues(alpha: 0.18),
                     border: Border.all(
-                      color: isVoiceListening
-                          ? AppTheme.danger
-                          : AppTheme.accent,
+                      color: isVoiceListening ? AppTheme.danger : AppTheme.accent,
                       width: 2,
                     ),
                     boxShadow: isVoiceListening
@@ -453,7 +390,9 @@ class _TopHeader extends StatelessWidget {
                           ],
                   ),
                   child: Icon(
-                    isVoiceListening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                    isVoiceListening
+                        ? Icons.mic_rounded
+                        : Icons.mic_none_rounded,
                     color: isVoiceListening ? Colors.white : AppTheme.accent,
                     size: 22,
                   ),

@@ -95,17 +95,9 @@ class _RemindersScreenState extends State<RemindersScreen>
   Future<void> _saveAndSchedule(TimeOfDay time) async {
     setState(() => _isSaving = true);
 
-    // Request Android 13+ POST_NOTIFICATIONS permission.
-    // Wrapped in a 5-second timeout to prevent an infinite spinner if the
-    // system dialog stalls or is slow to respond.
-    try {
-      await NotificationService.instance
-          .requestPermission()
-          .timeout(const Duration(seconds: 5));
-    } catch (_) {
-      // Timeout or denial — continue anyway; the reminder may not fire
-      // if permission was denied, but we should not block the user.
-    }
+    // Note: notification permission is requested once at app startup.
+    // We do NOT await it here — the system dialog caused an infinite
+    // loading deadlock that blocked the entire UI.
 
     // Schedule the daily recurring notification.
     await NotificationService.instance.scheduleDailyReminder(

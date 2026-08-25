@@ -103,7 +103,7 @@ class Medication {
   }
 
   /// Returns a TTS-friendly full announcement string.
-  /// Reads: name → brand name → dosage → instructions → side effects → warnings.
+  /// Reads: name → brand name → dosage → instructions → side effects → allergy flags → warnings.
   String toTtsAnnouncement() {
     final buffer = StringBuffer();
     buffer.write('$name identified. MOH Verified. ');
@@ -114,6 +114,12 @@ class Medication {
     buffer.write('Instructions: $instructions. ');
     if (sideEffects.isNotEmpty) {
       buffer.write('Common side effects: $sideEffects. ');
+    }
+    if (allergyFlags.isNotEmpty) {
+      buffer.write(
+        'Allergy alert: This medication contains ${allergyFlags.join(", ")}. '
+        'Do not take if you are allergic to these substances. ',
+      );
     }
     if (warnings.isNotEmpty) {
       buffer.write('Warning: $warnings');
